@@ -38,6 +38,21 @@ void cFodder::Mouse_Setup() {
     mInputMouseY = mMouseY;
 }
 
+#ifdef OPENFODDER_RP2350
+// Embedded port: SDL stubs return zero, so the desktop logic that polls
+// SDL_GetMouseState/SetRelativeMouseMode never runs. Instead we treat the
+// PS/2 events that EventCheck pushes (which eventProcess applies to
+// mMouse_EventLastPositionRelative + mMouse_EventLastButtonsPressed) as
+// the live input source.
+void HOT_FUNC cFodder::Mouse_Cursor_Handle() {
+    mMouseButtonStatus = mMouse_EventLastButtonsPressed;
+
+    // Apply pending relative motion accumulated since the last call.
+    mInputMouseX = mMouseX + (int16)mMouse_EventLastPositionRelative.mX;
+    mInputMouseY = mMouseY + (int16)mMouse_EventLastPositionRelative.mY;
+    mMouse_EventLastPositionRelative = { 0, 0 };
+}
+#else
 void HOT_FUNC cFodder::Mouse_Cursor_Handle() {
 	static int32 CaptureBlockFrames = 0;
     static bool MouseCapturedGlobal = false;
@@ -167,6 +182,7 @@ void HOT_FUNC cFodder::Mouse_Cursor_Handle() {
         }
     }
 }
+#endif /* !OPENFODDER_RP2350 */
 
 bool cFodder::Mouse_IsOnBorder() const {
     const cDimension ScreenSize = mWindow->GetScreenSize();

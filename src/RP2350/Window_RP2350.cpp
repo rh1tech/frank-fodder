@@ -133,6 +133,18 @@ bool cWindow_RP2350::InitWindow(const std::string& pWindowTitle) {
 void cWindow_RP2350::EventCheck() {
     mEvents.clear();
 
+    // Push a focus event the first time around so cFodder::mWindow_Focus
+    // is set true. The desktop SDL build flips it on WINDOW_FOCUS_GAINED
+    // events; we have none here.
+    static bool focus_pushed = false;
+    if (!focus_pushed) {
+        cEvent fev;
+        fev.mType     = eEvent_Focus;
+        fev.mHasFocus = true;
+        mEvents.push_back(fev);
+        focus_pushed = true;
+    }
+
     // --- Keyboard ---
     ps2kbd_tick();
 
@@ -262,15 +274,28 @@ void cWindow_RP2350::RenderAt(cSurface* pImage) {
     if (srcW == dstW && srcH == dstH) {
         memcpy(dst, src, (size_t)(dstW * dstH));
     } else {
+        // Center-crop the source to fit 320x240. Source is typically
+        // 352x364 (Amiga); we drop equal margins on each side to keep the
+        // game's 1:1 pixel aspect ratio. Top crop is biased downward
+        // because the visible play area sits in the middle/bottom of the
+        // source surface.
         memset(dst, 0, (size_t)(dstW * dstH));
 
-        int yOffset = (dstH - srcH) / 2;
-        if (yOffset < 0) yOffset = 0;
+        int xCrop = (srcW - dstW) / 2;        // 16 for 352->320
+        int yCrop = (srcH - dstH) / 2;        // 62 for 364->240
+        if (xCrop < 0) xCrop = 0;
+        if (yCrop < 0) yCrop = 0;
 
-        int rowsToCopy = srcH < (dstH - yOffset) ? srcH : (dstH - yOffset);
         int colsToCopy = srcW < dstW ? srcW : dstW;
+        int rowsToCopy = srcH < dstH ? srcH : dstH;
+        // Letterbox/pillarbox positions when source is smaller than dst
+        int xPad = (dstW - colsToCopy) / 2;
+        int yPad = (dstH - rowsToCopy) / 2;
+
         for (int y = 0; y < rowsToCopy; y++) {
-            memcpy(dst + (y + yOffset) * dstW, src + y * srcW, (size_t)colsToCopy);
+            const uint8_t* srcPtr = src + (y + yCrop) * srcW + xCrop;
+            uint8_t* dstPtr = dst + (y + yPad) * dstW + xPad;
+            memcpy(dstPtr, srcPtr, (size_t)colsToCopy);
         }
     }
 
