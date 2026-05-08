@@ -278,20 +278,24 @@ void cWindow_RP2350::RenderAt(cSurface* pImage) {
         // centred 320 cols.
         memset(dst, 0, (size_t)(dstW * dstH));
 
-        // Take a 320x240 viewport from the source. Skip 40 rows of top
-        // padding (per user spec: "keep the 320x240 view, just cut 40 px
-        // from the top"), centre horizontally. Fill the entire HDMI 320x240
-        // buffer with content (no letterbox).
+        // Take a 320x240 viewport from the top of the source. Skip the first
+        // kTopBlackRows rows entirely so the snow/sprite content above the
+        // OPEN FODDER title is never written to the framebuffer (the initial
+        // full-buffer memset(0) leaves them black). Doing the mask via a
+        // post-copy memset would race the HDMI scan-out DMA: scan-out reads
+        // the framebuffer in real time, so any window where source content
+        // sits in rows 0..N-1 is visible.
         const int gameW = 320;
         const int gameH = 240;
+        const int kTopBlackRows = 16;
         int xCrop = (srcW - gameW) / 2;        // 16 for 352
-        int yCrop = 40;
+        int yCrop = 0;
         if (xCrop < 0) xCrop = 0;
 
         int rowsToCopy = (srcH - yCrop < gameH) ? (srcH - yCrop) : gameH;
         if (rowsToCopy < 0) rowsToCopy = 0;
         int colsToCopy = (srcW - xCrop < gameW) ? (srcW - xCrop) : gameW;
-        for (int y = 0; y < rowsToCopy; y++) {
+        for (int y = kTopBlackRows; y < rowsToCopy; y++) {
             const uint8_t* srcPtr = src + (y + yCrop) * srcW + xCrop;
             uint8_t* dstPtr = dst + y * dstW;
             memcpy(dstPtr, srcPtr, (size_t)colsToCopy);
