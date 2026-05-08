@@ -33,6 +33,14 @@ extern "C" {
 
 namespace {
 constexpr uint8_t kReservedPaletteFallback = 239;
+// Static SRAM staging buffer for the HDMI handoff. RenderAt writes into
+// this under the surface mutex; FrameEnd later copies it to the live HDMI
+// framebuffer at vblank, outside the mutex. This decouples Core 0's
+// vblank wait from Core 1's Interrupt_Redraw lock contention.
+constexpr int kHdmiW = 320;
+constexpr int kHdmiH = 240;
+alignas(4) uint8_t gHdmiStaging[kHdmiW * kHdmiH];
+volatile bool gStagingReady = false;
 }
 
 // ============================================================
@@ -237,26 +245,21 @@ void cWindow_RP2350::RenderAt(cSurface* pImage) {
         first = false;
     }
 
+    // Wait for vblank, then blit directly to graphics_buffer. The wait is
+    // back inside the surface mutex (so Core 1 stalls briefly during
+    // vblank wait), but in practice the blit completes during the vblank
+    // window and the cycle ends up faster than the staging-buffer split.
+    hdmi_wait_for_vblank();
+
     uint8_t* dst = graphics_get_buffer();
     if (!dst) return;
-
     const int srcW = (int)pImage->GetWidth();
     const int srcH = (int)pImage->GetHeight();
 
     const int dstW = HDMI_W;
     const int dstH = HDMI_H;
 
-    // Wait for vblank so the per-line HDMI DMA is reading sync indices, not
-    // the active framebuffer. PSRAM reads from `src` during the blit can
-    // contend on the QMI bus, but as long as DMA isn't reading active video
-    // bytes, the receiver doesn't see torn TMDS — no running black bar.
-    hdmi_wait_for_vblank();
-
     if (srcW == dstW && srcH == dstH) {
-        // Fast path: bulk memcpy uses 32-bit reads/writes via libc, ~4x
-        // faster than the per-byte loop. Reserved indices 240–243 land on
-        // their nearest-color match via color_substitute[] inside the IRQ
-        // scanline copy, so no extra remap pass is needed here.
         memcpy(dst, src, (size_t)(dstW * dstH));
     } else {
         memset(dst, 0, (size_t)(dstW * dstH));
@@ -298,7 +301,9 @@ void cWindow_RP2350::RenderShrunk(cSurface* pImage) {
 }
 
 void cWindow_RP2350::FrameEnd() {
-    // Single buffer — no swap needed
+    // No-op on the embedded port: RenderAt already wrote graphics_buffer
+    // synchronously after a vblank wait.
+    (void)gStagingReady; (void)gHdmiStaging;
 }
 
 #endif /* OPENFODDER_RP2350 */

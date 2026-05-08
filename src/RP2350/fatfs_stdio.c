@@ -469,11 +469,11 @@ extern void *__real_realloc(void *ptr, size_t size);
 #define PSRAM_SPILL_THRESHOLD 0
 
 // Allocations >= this size skip SRAM entirely and go straight to PSRAM.
-// Without this, a single 600+ KB allocation (e.g. game data buffer) would
-// fragment SRAM and force smaller hot buffers (game surfaces) into PSRAM.
-// 192KB is a sweet spot: cSurface (128 KB) still tries SRAM first, but a
-// 650 KB asset cache jumps straight to PSRAM.
-#define PSRAM_DIRECT_THRESHOLD (192 * 1024)
+// Set just above the 128 KB cSurface buffer so the most-used game surface
+// (mSurface) lands in SRAM where blits/memcpys are 5-10x faster, while
+// larger asset caches (e.g., 600+ KB tile data) jump straight to PSRAM
+// without first fragmenting the SRAM heap.
+#define PSRAM_DIRECT_THRESHOLD (200 * 1024)
 
 void *__wrap_malloc(size_t size) {
     if (size >= PSRAM_DIRECT_THRESHOLD) {

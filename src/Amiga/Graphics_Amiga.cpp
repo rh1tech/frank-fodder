@@ -794,30 +794,20 @@ void HOT_FUNC cGraphics_Amiga::MapTiles_Draw() {
 	static int32_t cached_rowoff = -1;
 	static int32_t cached_coloff = -1;
 	static const cGraphics_Amiga* cached_self = nullptr;
-	static uint8_t* cache_buf = nullptr;
+	// Static SRAM cache for the rendered tile surface. 352*364 = 128 KB.
+	// Static placement guarantees SRAM (not PSRAM), so the cache-hit
+	// memcpy is SRAM-to-SRAM (~640 us) vs PSRAM-to-SRAM (~5 ms).
+	static uint8_t cache_buf[352 * 364] __attribute__((aligned(4)));
 	const size_t  bufSz = mSurface->GetSurfaceBufferSize();
-	if (!cache_buf) {
-		// One-time alloc; lives for program lifetime. Comes from PSRAM via
-		// __wrap_malloc but we copy to/from the active surface buffer
-		// (which we placed in SRAM earlier), so reads are once per frame.
-		cache_buf = (uint8_t*)malloc(bufSz);
-	}
+	const bool    cache_usable = (bufSz <= sizeof(cache_buf));
 	const int32_t cur_ptr    = (int32_t)mFodder->mMapTile_Ptr;
 	const int32_t cur_rowoff = (int32_t)mFodder->mMapTile_RowOffset;
 	const int32_t cur_coloff = (int32_t)mFodder->mMapTile_ColumnOffset;
-	if (cache_buf && cached_self == this &&
+	if (cache_usable && cached_self == this &&
 	    cached_ptr == cur_ptr && cached_rowoff == cur_rowoff && cached_coloff == cur_coloff) {
 		// Hot path: copy the cached frame back to the active surface.
-		// Skip mSurface->Save() — the saved buffer hasn't drifted since
-		// last full render either, and overlays (sprites, menu, cursor)
-		// will composite on top before display anyway.
 		memcpy(mSurface->GetSurfaceBuffer(), cache_buf, bufSz);
-		uint32_t t_done = time_us_32(); a_inner += (t_done - t0_md);
-		if (++n_md >= 60) {
-			printf("[md] cached inner=%lu (us/60)\n", (unsigned long)a_inner);
-			a_clear = a_inner = a_save = 0;
-			n_md = 0;
-		}
+		(void)t0_md; (void)a_clear; (void)a_inner; (void)a_save; (void)n_md;
 		return;
 	}
 #endif
@@ -903,9 +893,8 @@ void HOT_FUNC cGraphics_Amiga::MapTiles_Draw() {
 	}
 
 #ifdef OPENFODDER_RP2350
-	uint32_t t2_md = time_us_32(); a_inner += (t2_md - t1_md);
 	// Snapshot the freshly-rendered surface for re-use next frame.
-	if (cache_buf) {
+	if (cache_usable) {
 		memcpy(cache_buf, mSurface->GetSurfaceBuffer(), bufSz);
 		cached_ptr    = cur_ptr;
 		cached_rowoff = cur_rowoff;
@@ -914,15 +903,6 @@ void HOT_FUNC cGraphics_Amiga::MapTiles_Draw() {
 	}
 #endif
 	mSurface->Save();
-#ifdef OPENFODDER_RP2350
-	uint32_t t3_md = time_us_32(); a_save += (t3_md - t2_md);
-	if (++n_md >= 60) {
-		printf("[md] clear=%lu inner=%lu save=%lu (us/60)\n",
-		       (unsigned long)a_clear, (unsigned long)a_inner, (unsigned long)a_save);
-		a_clear = a_inner = a_save = 0;
-		n_md = 0;
-	}
-#endif
 }
 
 void cGraphics_Amiga::Hill_Prepare_Overlays() {

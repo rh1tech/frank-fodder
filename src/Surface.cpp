@@ -355,10 +355,14 @@ void cSurface::mergeSurfaceBuffer( const cSurface* pFrom ) {
 #endif /* OPENFODDER_RP2350 */
 }
 
-void cSurface::clearBuffer(size_t pColor) {
+void HOT_FUNC cSurface::clearBuffer(size_t pColor) {
 
 	memset(mSurfaceBuffer, (int) pColor, mSurfaceBufferSize);
+#ifndef OPENFODDER_RP2350
+	// On the embedded port, the Saved buffer is overwritten by the next
+	// Save() anyway. Skipping a 128 KB PSRAM memset saves ~3 ms/frame.
 	memset(mSurfaceBufferSaved, (int) pColor, mSurfaceBufferSize);
+#endif
 
 	clearSDLSurface();
 }
@@ -419,12 +423,12 @@ bool cSurface::LoadPng(const std::string& pFile) {
 #endif /* OPENFODDER_RP2350 */
 }
 
-void cSurface::Save() {
+void HOT_FUNC cSurface::Save() {
 
 	memcpy( mSurfaceBufferSaved, mSurfaceBuffer, mSurfaceBufferSize );
 }
 
-void cSurface::Restore() {
-	
+void HOT_FUNC cSurface::Restore() {
+
 	memcpy( mSurfaceBuffer, mSurfaceBufferSaved, mSurfaceBufferSize );
 }

@@ -549,13 +549,6 @@ int16 cFodder::Phase_Loop()
 
 void cFodder::Video_Sleep(cSurface *pSurface, const bool pShrink, const bool pVsync)
 {
-#ifdef OPENFODDER_RP2350
-    extern uint32_t time_us_32(void);
-    static uint32_t accum_lock = 0, accum_render = 0, accum_wait = 0,
-                    accum_cycle = 0, accum_events = 0;
-    static int      sample_n = 0;
-    uint32_t t0 = time_us_32();
-#endif
     mVideo_Ticked = false;
     mVideo_Done = true;
     if (!pSurface)
@@ -565,9 +558,6 @@ void cFodder::Video_Sleep(cSurface *pSurface, const bool pShrink, const bool pVs
 
     {
         std::lock_guard<std::mutex> lock(mSurfaceMtx);
-#ifdef OPENFODDER_RP2350
-        uint32_t t1 = time_us_32(); accum_lock += (t1 - t0);
-#endif
 
         if (!mStartParams->mDisableVideo)
         {
@@ -579,12 +569,16 @@ void cFodder::Video_Sleep(cSurface *pSurface, const bool pShrink, const bool pVs
             {
                 Video_SurfaceRender(false, true, pSurface, false);
             }
+            // Restore on RP2350: replaced by per-callsite restoration where
+            // it actually matters. Calling it every frame is a 128 KB
+            // PSRAM-to-SRAM memcpy that's about 5 ms — and on the menu the
+            // overlays are recomputed from scratch every Interrupt_Redraw
+            // anyway, so there's nothing to "restore" against.
+#ifndef OPENFODDER_RP2350
             mSurface->Restore();
+#endif
         }
     }
-#ifdef OPENFODDER_RP2350
-    uint32_t t2 = time_us_32(); accum_render += (t2 - t0);
-#endif
 
     // If not in vsync mode, then wait for the Amiga 50Hz Interrupt
 #if defined(_OFED) || defined(EMSCRIPTEN)
@@ -598,26 +592,9 @@ void cFodder::Video_Sleep(cSurface *pSurface, const bool pShrink, const bool pVs
         }
     }
 #endif
-#ifdef OPENFODDER_RP2350
-    uint32_t t3 = time_us_32(); accum_wait += (t3 - t2);
-#endif
 
     mWindow->Cycle();
-#ifdef OPENFODDER_RP2350
-    uint32_t t4 = time_us_32(); accum_cycle += (t4 - t3);
-#endif
     eventsProcess();
-#ifdef OPENFODDER_RP2350
-    uint32_t t5 = time_us_32(); accum_events += (t5 - t4);
-    if (++sample_n >= 60) {
-        printf("[prof] render=%lu wait=%lu cycle=%lu events=%lu (us, sum of 60 frames; lock=%lu)\n",
-               (unsigned long)accum_render, (unsigned long)accum_wait,
-               (unsigned long)accum_cycle, (unsigned long)accum_events,
-               (unsigned long)accum_lock);
-        accum_lock = accum_render = accum_wait = accum_cycle = accum_events = 0;
-        sample_n = 0;
-    }
-#endif
 }
 
 /**
