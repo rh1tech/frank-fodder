@@ -1,0 +1,301 @@
+/*
+ * Window_RP2350.cpp - HDMI output + PS/2 keyboard/mouse for frank-fodder
+ *
+ * Rendering path:
+ *   cSurface::mSurfaceBuffer  (8-bit indexed, game res)
+ *   → letterboxed copy into the HDMI driver's single SRAM framebuffer
+ *     returned by graphics_get_buffer()
+ *   → HDMI indexed-color output (palette set via graphics_set_palette)
+ *
+ * Input path:
+ *   PS/2 keyboard: ps2kbd_wrapper → Set2 → SDL scancode → cEvent
+ *   PS/2 mouse:    ps2_mouse_get_state() → relative delta → cEvent
+ */
+
+#ifdef OPENFODDER_RP2350
+
+#include "stdafx.hpp"
+#include "Window_RP2350.hpp"
+#include "Surface.hpp"
+#include "Event.hpp"
+
+#include "HDMI.h"
+#include "ps2.h"
+#include "ps2kbd_wrapper.h"
+#include "board_config.h"
+#include "audio.h"
+
+extern "C" {
+#include "pico/stdlib.h"
+#include "hardware/gpio.h"
+}
+
+namespace {
+constexpr uint8_t kReservedPaletteFallback = 239;
+}
+
+// ============================================================
+// PS/2 Set 2 → SDL Scancode (HID usage page 07) translation
+// ============================================================
+
+// Set 2 make codes (non-E0) → SDL scancode
+static const uint8_t kPs2Set2ToSdl[256] = {
+//  00     01     02     03     04     05     06     07     08     09     0A     0B     0C     0D     0E     0F
+    0,     0x29,  0,     0x3e,  0x3c,  0x3a,  0x3b,  0x45,  0,     0x43,  0x41,  0x3f,  0x40,  0x2b,  0x35,  0,   // 00
+    0,     0xe2,  0xe1,  0,     0xe0,  0x14,  0x1e,  0,     0,     0,     0x1d,  0x16,  0x04,  0x1a,  0x1b,  0,   // 10
+    0,     0x06,  0x1b,  0x07,  0x08,  0x17,  0x20,  0,     0,     0x10,  0x28,  0x09,  0x18,  0x0f,  0x0c,  0,   // 20  (0x28=F15/rsvd; actually 0x29=grave, see below)
+    0,     0x36,  0x25,  0x0b,  0x0a,  0x1c,  0x19,  0,     0,     0,     0x38,  0x0d,  0x22,  0x11,  0x23,  0,   // 30
+    0,     0x21,  0x24,  0x12,  0x27,  0x26,  0x2d,  0,     0,     0x61,  0x13,  0x2e,  0x33,  0x2a,  0,     0,   // 40
+    0,     0,     0x2f,  0,     0x34,  0x2c,  0,     0,     0xe5,  0,     0x28,  0x30,  0,     0x31,  0,     0,   // 50  (0x55=KP_*, 0x5a=Enter, 0x5b=[, 0x5d=\)
+    0,     0x64,  0,     0x4f,  0x50,  0,     0,     0,     0x62,  0,     0x57,  0x54,  0x85,  0x56,  0x47,  0,   // 60
+    0x39,  0x37,  0x51,  0x4a,  0x4d,  0x52,  0x53,  0x4c,  0,     0x59,  0x4e,  0x4b,  0x46,  0x48,  0,     0,   // 70
+    // 80-FF unused
+};
+
+// E0-prefixed Set 2 make codes → SDL scancode
+static const uint8_t kPs2Set2E0ToSdl[256] = {
+//  00     01     02     03     04     05     06     07     08     09     0A     0B     0C     0D     0E     0F
+    0,     0,     0,     0,     0,     0,     0,     0,     0,     0,     0,     0,     0,     0,     0,     0,   // 00
+    0,     0xe6,  0,     0,     0xe4,  0,     0,     0,     0,     0,     0,     0,     0,     0,     0,     0,   // 10
+    0,     0,     0,     0,     0,     0,     0,     0,     0,     0,     0,     0,     0x58,  0,     0,     0,   // 20  (0x2c=KP_/)
+    0,     0,     0,     0,     0,     0,     0,     0,     0,     0,     0,     0,     0,     0,     0,     0,   // 30
+    0,     0,     0,     0,     0,     0,     0,     0,     0,     0,     0x54,  0,     0,     0,     0,     0,   // 40  (0x4a=KP_/)
+    0,     0,     0,     0,     0,     0,     0,     0,     0,     0,     0x58,  0,     0,     0,     0,     0,   // 50  (0x5a=KP_Enter)
+    0,     0,     0,     0,     0,     0,     0,     0,     0,     0x4f,  0,     0x50,  0x4a,  0,     0,     0,   // 60  (0x69=End,0x6b=Left,0x6c=Home)
+    0x52,  0x51,  0x4d,  0,     0x4b,  0x53,  0x49,  0x4e,  0,     0,     0x48,  0,     0,     0,     0,     0,   // 70  (0x70=Ins,0x71=Del,0x72=Down,0x74=Right,0x75=Up,0x7a=PgDn,0x7d=PgUp)
+};
+
+uint8_t cWindow_RP2350::ps2set2_to_sdl(uint8_t set2) {
+    return kPs2Set2ToSdl[set2];
+}
+
+uint8_t cWindow_RP2350::ps2set2e0_to_sdl(uint8_t set2) {
+    return kPs2Set2E0ToSdl[set2];
+}
+
+// ============================================================
+// Constructor / Destructor
+// ============================================================
+
+cWindow_RP2350::cWindow_RP2350() {
+    mMouseX = HDMI_W / 2.0f;
+    mMouseY = HDMI_H / 2.0f;
+    mMouseButtons = 0;
+
+    mOriginalResolution.mWidth  = HDMI_W;
+    mOriginalResolution.mHeight = HDMI_H;
+    mScreenSize.mWidth  = HDMI_W;
+    mScreenSize.mHeight = HDMI_H;
+    mWindowMode = false;
+    mHasFocus = true;
+}
+
+cWindow_RP2350::~cWindow_RP2350() {
+    // The HDMI driver owns the framebuffer.
+}
+
+// ============================================================
+// InitWindow
+// ============================================================
+
+bool cWindow_RP2350::InitWindow(const std::string& pWindowTitle) {
+    (void)pWindowTitle;
+
+    // Initialize HDMI output. The driver owns a single static SRAM
+    // framebuffer; we get its address via graphics_get_buffer().
+    graphics_init(g_out_HDMI);
+    graphics_set_res(HDMI_W, HDMI_H);
+    uint8_t* fb = graphics_get_buffer();
+    if (fb) memset(fb, 0, HDMI_W * HDMI_H);
+    printf("HDMI framebuffer: %p (SRAM, single buffer)\n", (void*)fb);
+
+    // Initialize PS/2 keyboard + mouse via unified driver
+    // ps2kbd_init() internally calls ps2_init() and ps2_mouse_init_device()
+    ps2kbd_init();
+
+    printf("Window initialized: HDMI %dx%d, PS/2 keyboard + mouse\n", HDMI_W, HDMI_H);
+    return true;
+}
+
+// ============================================================
+// EventCheck - poll PS/2 and build event list
+// ============================================================
+
+void cWindow_RP2350::EventCheck() {
+    mEvents.clear();
+
+    // --- Keyboard ---
+    ps2kbd_tick();
+
+    int pressed;
+    unsigned char raw_key;
+    while (ps2kbd_get_key(&pressed, &raw_key)) {
+        uint8_t sdl_sc = ps2set2_to_sdl(raw_key);
+        if (sdl_sc == 0) continue;
+
+        cEvent ev;
+        ev.mType   = pressed ? eEvent_KeyDown : eEvent_KeyUp;
+        ev.mButton = (unsigned int)sdl_sc;
+        mEvents.push_back(ev);
+    }
+
+    // --- Mouse ---
+    ps2_mouse_poll();
+
+    int16_t dx, dy;
+    int8_t  wheel;
+    uint8_t buttons;
+    if (ps2_mouse_get_state(&dx, &dy, &wheel, &buttons)) {
+        // Accumulate absolute position (clamped to display)
+        mMouseX += (float)dx;
+        mMouseY -= (float)dy;  // PS/2 Y is inverted vs screen Y
+        if (mMouseX < 0.0f) mMouseX = 0.0f;
+        if (mMouseY < 0.0f) mMouseY = 0.0f;
+        if (mMouseX >= HDMI_W) mMouseX = (float)(HDMI_W - 1);
+        if (mMouseY >= HDMI_H) mMouseY = (float)(HDMI_H - 1);
+
+        // Motion event
+        cEvent ev;
+        ev.mType = eEvent_MouseMove;
+        ev.mPosition         = cPosition((int)mMouseX, (int)mMouseY);
+        ev.mPositionRelative = cPosition((int)dx, -(int)dy);
+        mEvents.push_back(ev);
+
+        // Button state changes
+        uint8_t changed = mMouseButtons ^ buttons;
+
+        if (changed & 0x01) {
+            cEvent bev;
+            bev.mType   = (buttons & 0x01) ? eEvent_MouseLeftDown : eEvent_MouseLeftUp;
+            bev.mButton = 1;
+            bev.mPosition = cPosition((int)mMouseX, (int)mMouseY);
+            bev.mButtonCount = 1;
+            mEvents.push_back(bev);
+        }
+        if (changed & 0x02) {
+            cEvent bev;
+            bev.mType   = (buttons & 0x02) ? eEvent_MouseRightDown : eEvent_MouseRightUp;
+            bev.mButton = 3;
+            bev.mPosition = cPosition((int)mMouseX, (int)mMouseY);
+            bev.mButtonCount = 1;
+            mEvents.push_back(bev);
+        }
+        if (wheel != 0) {
+            cEvent wev;
+            wev.mType = eEvent_MouseWheel;
+            wev.mPosition = cPosition(0, (int)wheel);
+            mEvents.push_back(wev);
+        }
+
+        mMouseButtons = buttons;
+    }
+}
+
+// ============================================================
+// RenderAt - blit surface buffer to HDMI
+// ============================================================
+
+void cWindow_RP2350::RenderAt(cSurface* pImage) {
+    if (!pImage) return;
+
+    const uint8_t* src = pImage->GetSurfaceBuffer();
+    if (!src) return;
+
+    static int renderCount = 0;
+    renderCount++;
+    if (renderCount <= 3 || (renderCount % 200) == 0) {
+        const cPalette* pal = pImage->GetPalette();
+        int nonBlack = 0;
+        for (size_t i = 0; i < g_MaxColors; i++) {
+            if (pal[i].mRed || pal[i].mGreen || pal[i].mBlue) nonBlack++;
+        }
+         size_t nonZeroPixels = 0;
+         const size_t bufSize = pImage->GetSurfaceBufferSize();
+         for (size_t i = 0; i < bufSize; i++) {
+            if (src[i]) { nonZeroPixels++; }
+        }
+         printf("[render#%d] %dx%d nonBlackPal=%d nonZeroPx=%lu buf=%p\n",
+               renderCount, (int)pImage->GetWidth(), (int)pImage->GetHeight(),
+             nonBlack, (unsigned long)nonZeroPixels, (void*)src);
+        // Dump palette 0-15 and font range 240-255
+        for (size_t i = 0; i < 16; i++) {
+            printf("  pal[%d] R=%d G=%d B=%d\n", (int)i, pal[i].mRed, pal[i].mGreen, pal[i].mBlue);
+        }
+        printf("  font palette (0xF0):\n");
+        for (size_t i = 240; i < g_MaxColors; i++) {
+            if (pal[i].mRed || pal[i].mGreen || pal[i].mBlue)
+                printf("  pal[%d] R=%d G=%d B=%d\n", (int)i, pal[i].mRed, pal[i].mGreen, pal[i].mBlue);
+        }
+    }
+
+    // Update HDMI palette from surface palette, but only entries that
+    // actually changed. The game refreshes all 256 every frame; rewriting
+    // unchanged entries hits flash XIP for tmds_encoder/get_ser_diff_data
+    // and stresses QMI which can wobble HDMI timing.
+    const cPalette* pal = pImage->GetPalette();
+    {
+        static uint32_t last_palette[256] = { 0 };
+        static bool first = true;
+        for (size_t i = 0; i < g_MaxColors; i++) {
+            uint32_t c = ((uint32_t)pal[i].mRed << 16) |
+                         ((uint32_t)pal[i].mGreen << 8) |
+                          (uint32_t)pal[i].mBlue;
+            if (first || c != last_palette[i]) {
+                graphics_set_palette((uint8_t)i, c);
+                last_palette[i] = c;
+            }
+        }
+        first = false;
+    }
+
+    uint8_t* dst = graphics_get_buffer();
+    if (!dst) return;
+
+    const int srcW = (int)pImage->GetWidth();
+    const int srcH = (int)pImage->GetHeight();
+
+    const int dstW = HDMI_W;
+    const int dstH = HDMI_H;
+
+    auto remap = [](uint8_t px) -> uint8_t {
+        return (px >= 240 && px <= 243) ? kReservedPaletteFallback : px;
+    };
+
+    // Wait for vblank so the per-line HDMI DMA is reading sync indices, not
+    // the active framebuffer. PSRAM reads from `src` during the blit can
+    // contend on the QMI bus, but as long as DMA isn't reading active video
+    // bytes, the receiver doesn't see torn TMDS — no running black bar.
+    hdmi_wait_for_vblank();
+
+    if (srcW == dstW && srcH == dstH) {
+        const int total = dstW * dstH;
+        for (int i = 0; i < total; i++) {
+            dst[i] = remap(src[i]);
+        }
+    } else {
+        memset(dst, 0, (size_t)(dstW * dstH));
+
+        int yOffset = (dstH - srcH) / 2;
+        if (yOffset < 0) yOffset = 0;
+
+        int rowsToCopy = srcH < (dstH - yOffset) ? srcH : (dstH - yOffset);
+        for (int y = 0; y < rowsToCopy; y++) {
+            const uint8_t* srcPtr = src + y * srcW;
+            uint8_t* dstPtr = dst + (y + yOffset) * dstW;
+            int colsToCopy = srcW < dstW ? srcW : dstW;
+            for (int x = 0; x < colsToCopy; x++) {
+                dstPtr[x] = remap(srcPtr[x]);
+            }
+        }
+    }
+}
+
+void cWindow_RP2350::RenderShrunk(cSurface* pImage) {
+    RenderAt(pImage);
+}
+
+void cWindow_RP2350::FrameEnd() {
+    // Single buffer — no swap needed
+}
+
+#endif /* OPENFODDER_RP2350 */

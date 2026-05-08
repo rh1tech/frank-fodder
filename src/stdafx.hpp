@@ -1,0 +1,200 @@
+/*
+ *  Open Fodder
+ *  ---------------
+ *
+ *  Copyright (C) 2008-2026 Open Fodder
+ *
+ *  This program is free software; you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License as published by
+ *  the Free Software Foundation; either version 3 of the License, or
+ *  (at your option) any later version.
+ *
+ *  This program is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU General Public License for more details.
+ *
+ *  You should have received a copy of the GNU General Public License along
+ *  with this program; if not, write to the Free Software Foundation, Inc.,
+ *  51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+ *
+ */
+
+#pragma once
+
+#include <string>
+#include <vector>
+#include <fstream>
+#include <sstream>
+#include <algorithm>
+#include <ctime>
+#include <functional>
+#include <memory>
+#include <cstring>
+#include <cassert>
+#include <map>
+#include <mutex>
+#include <cmath>
+
+#ifdef OPENFODDER_RP2350
+#include "RP2350/sdl_stub.h"
+
+namespace std {
+	struct rp2350_null_ostream {
+		template <typename T>
+		rp2350_null_ostream& operator<<(const T&) { return *this; }
+		rp2350_null_ostream& operator<<(rp2350_null_ostream& (*manip)(rp2350_null_ostream&)) { return manip(*this); }
+		void clear() {}
+	};
+
+	struct rp2350_null_istream {
+		void clear() {}
+		int get() { return 0; }
+	};
+
+	inline rp2350_null_ostream cout;
+	inline rp2350_null_ostream cerr;
+	inline rp2350_null_istream cin;
+	inline rp2350_null_ostream& endl(rp2350_null_ostream& stream) { return stream; }
+}
+#else
+#include <iostream>
+#include <SDL3/SDL.h>
+#ifdef EMSCRIPTEN
+#include <emscripten.h>
+#endif
+#ifndef OPENFODDER_NO_MIXER
+#include <SDL3_mixer/SDL_mixer.h>
+#endif
+#endif /* OPENFODDER_RP2350 */
+
+#include "Types.hpp"
+
+typedef std::shared_ptr<std::vector<uint8>> tSharedBuffer;
+
+enum eDataType {
+	eData = 0,
+	eSave,
+	eCampaign,
+    eTest,
+    eRoot,
+	eScript,
+	eNone,
+};
+
+int			start(int argc, char *argv[]);
+void		tool_EndianSwap( uint8* pBuffer, size_t pSize );
+std::string tool_StripLeadingZero( const std::string& pValue );
+uint16		tool_DecimalToBinaryCodedDecimal( uint16 pDecimal );
+
+// Read a BE word from the buffer
+inline uint16 readBEWord( const void *buffer ) {
+	const uint8* bytes = (const uint8*) buffer;
+
+	return uint16((bytes[0] << 8) + bytes[1]);
+}
+
+// Write a LE word in BE
+inline void writeBEWord( const void *buffer, uint16 pValue ) {
+	uint8* bytes = (uint8*) buffer;
+
+	bytes[0] = (uint8) (pValue >> 8);
+	bytes[1] = (uint8) (pValue & 0xFF);
+}
+
+// Read a LE DWord in BE
+inline uint32 readBEDWord( const void *buffer ) {
+	const uint8* bytes = (const uint8*) buffer;
+
+	return uint32((bytes[0] << 24) + (bytes[1] << 16) + (bytes[2] << 8) + (bytes[3]));
+}
+
+// Read little endian from the buffer
+template <class tRet> inline tRet readLE(const void *pBuffer) {
+    const tRet* data = (const tRet*)pBuffer;
+    return *data;
+}
+
+inline void writeLEWord( const void *buffer, uint16 pValue ) {
+	uint16* wordBytes = (uint16 *) buffer;
+	*wordBytes = pValue;
+}
+
+#ifndef _WIN32
+	#include <unistd.h>
+    #define	 Sleep( a ) usleep( a * 1000 );
+
+	#define _stricmp( a, b ) strcmp(a, b)
+#endif
+
+#include "Debugger.hpp"
+#include "Utils/pseudorand.hpp"
+
+#include "Position.hpp"
+#include "Dimension.hpp"
+#include "Event.hpp"
+
+#include "Surface.hpp"
+#include "Version.hpp"
+#include "Resources.hpp"
+
+#include "Parameters.hpp"
+
+#include "PC/Resource_PC_CD.hpp"
+//#include "Amiga/Resource_Amiga_File.hpp"
+
+#include "CopyProtection.hpp"
+#include "IntroData.hpp"
+#include "Tiles.hpp"
+
+#include "Map/MapData.hpp"
+#include "Map/Original.hpp"
+//#include "Map/Random.hpp"
+
+#include "Campaign.hpp"
+#include "FontData.hpp"
+#include "Graphics.hpp"
+#include "Recruits.hpp"
+#include "Versions.hpp"
+#include "ResourceMan.hpp"
+
+#include "Window.hpp"
+#include "Sound.hpp"
+#include "GUI_Element.hpp"
+#include "SpriteSheet.hpp"
+#include "OptionsMenu.hpp"
+
+#include "Fodder.hpp"
+
+#include "Structures/Barracks.hpp"
+
+#include "PC/Graphics_PC.hpp"
+#ifndef OPENFODDER_NO_MIXER
+#include "PC/Sound_PC.hpp"
+#include "PC/Sound_PC2.hpp"
+#else
+#include "Sound_Null.hpp"
+#endif
+
+#include "Amiga/paula.hpp"
+#include "Amiga/rjp1.hpp"
+#include "Amiga/Sound_Amiga.hpp"
+#include "Amiga/Graphics_Amiga.hpp"
+#include "Amiga/Graphics_Amiga2.hpp"
+
+#include "About.hpp"
+#include "UnitTesting.hpp"
+
+#include "ScriptingEngine.hpp"
+
+extern std::shared_ptr<cResources> g_Resource;
+extern std::shared_ptr<cWindow>    g_Window;
+extern std::shared_ptr<cFodder>    g_Fodder;
+extern std::shared_ptr<cDebugger>  g_Debugger;
+extern std::shared_ptr<cResourceMan> g_ResourceMan;
+extern std::shared_ptr<cScriptingEngine> g_ScriptingEngine;
+
+extern const char gPathSeperator;
+
+#define CANNON_BASED( pCF1, pCF2 )    (g_Fodder->mVersionCurrent->isCannonFodder1() ? pCF1 : pCF2 )
+#define PLATFORM_BASED( pPC, pAmiga ) (g_Fodder->mVersionCurrent->isAmiga() ? pAmiga : pPC )

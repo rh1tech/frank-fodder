@@ -1,0 +1,9 @@
+build/
+*.uf2
+*.elf
+*.bin
+*.hex
+*.dis
+*.elf.map
+.DS_Store
+src/gitver.hpp

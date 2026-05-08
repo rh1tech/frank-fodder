@@ -1,0 +1,33 @@
+#ifndef PSRAM_ALLOCATOR_H
+#define PSRAM_ALLOCATOR_H
+
+#include <stddef.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+void *psram_malloc(size_t size);
+void *psram_realloc(void *ptr, size_t size);
+void psram_free(void *ptr);
+void psram_reset(void);
+void psram_mark_session(void);    // Mark current offset for game session
+void psram_restore_session(void); // Restore to marked offset
+void *psram_get_scratch_1(size_t size);
+void *psram_get_scratch_2(size_t size);
+void *psram_get_file_buffer(size_t size);
+
+void psram_set_temp_mode(int enable);
+void psram_reset_temp(void);
+size_t psram_get_temp_offset(void);
+void psram_set_temp_offset(size_t offset);
+
+void psram_set_sram_mode(int enable); // Force SRAM allocation for proper malloc/free
+
+void psram_print_stats(void); // Print memory usage stats
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif
