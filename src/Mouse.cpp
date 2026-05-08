@@ -38,7 +38,7 @@ void cFodder::Mouse_Setup() {
     mInputMouseY = mMouseY;
 }
 
-void cFodder::Mouse_Cursor_Handle() {
+void HOT_FUNC cFodder::Mouse_Cursor_Handle() {
 	static int32 CaptureBlockFrames = 0;
     static bool MouseCapturedGlobal = false;
 	const cDimension scale = mWindow->GetScale();
@@ -183,7 +183,7 @@ bool cFodder::Mouse_IsOnBorder() const {
     return false;
 }
 
-void cFodder::Mouse_ReadInputs() {
+void HOT_FUNC cFodder::Mouse_ReadInputs() {
 
     if (mParams->mDemoPlayback) {
 
@@ -286,7 +286,7 @@ void cFodder::Mouse_UpdateButtons() {
 
 }
 
-void cFodder::Mouse_DrawCursor() {
+void HOT_FUNC cFodder::Mouse_DrawCursor() {
     if (mParams->mDisableVideo)
         return;
 

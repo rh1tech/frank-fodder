@@ -151,7 +151,7 @@ uint8* cGraphics_Amiga::GetSpriteData(uint16 pSegment) {
 
 }
 
-void cGraphics_Amiga::Mouse_DrawCursor() {
+void HOT_FUNC cGraphics_Amiga::Mouse_DrawCursor() {
 	const sSpriteSheet_pstuff* di = &mSpriteSheet_PStuff[mFodder->mMouseSpriteCurrent];
 
 	mFodder->mVideo_Draw_Columns = di->mColumns >> 3;
