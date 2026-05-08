@@ -277,6 +277,16 @@ void cWindow_RP2350::RenderAt(cSurface* pImage) {
             uint32_t c;
             if (i >= 0xf0) {
                 c = kFontPalette[i - 0xf0];
+            } else if (i >= 0xe0) {
+                // PStuff sprite palette (cursor, mission map icons,
+                // recruits screen). Stored as 6-bit Amiga components;
+                // scale to 8-bit so the cursor's red and shadow read
+                // correctly. The 0x00..0xDF range above uses 8-bit
+                // values directly and must not be scaled.
+                uint32_t r = (uint32_t)(pal[i].mRed   << 2);
+                uint32_t g = (uint32_t)(pal[i].mGreen << 2);
+                uint32_t b = (uint32_t)(pal[i].mBlue  << 2);
+                c = (r << 16) | (g << 8) | b;
             } else {
                 c = ((uint32_t)pal[i].mRed << 16) |
                     ((uint32_t)pal[i].mGreen << 8) |
@@ -289,6 +299,7 @@ void cWindow_RP2350::RenderAt(cSurface* pImage) {
         }
         first = false;
     }
+
 
     // Wait for vblank, then blit directly to graphics_buffer. The wait is
     // back inside the surface mutex (so Core 1 stalls briefly during
