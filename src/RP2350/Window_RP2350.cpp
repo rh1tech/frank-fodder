@@ -238,9 +238,7 @@ void cWindow_RP2350::RenderAt(cSurface* pImage) {
     }
 
     // Update HDMI palette from surface palette, but only entries that
-    // actually changed. The game refreshes all 256 every frame; rewriting
-    // unchanged entries hits flash XIP for tmds_encoder/get_ser_diff_data
-    // and stresses QMI which can wobble HDMI timing.
+    // actually changed.
     const cPalette* pal = pImage->GetPalette();
     {
         static uint32_t last_palette[256] = { 0 };
@@ -280,23 +278,22 @@ void cWindow_RP2350::RenderAt(cSurface* pImage) {
         // centred 320 cols.
         memset(dst, 0, (size_t)(dstW * dstH));
 
+        // Take a 320x240 viewport from the source. Skip 40 rows of top
+        // padding (per user spec: "keep the 320x240 view, just cut 40 px
+        // from the top"), centre horizontally. Fill the entire HDMI 320x240
+        // buffer with content (no letterbox).
         const int gameW = 320;
-        const int gameH = 200;
-        // 320x200 viewport from the source. The Amiga build leaves 40 rows
-        // of margin at the top of its 352x364 surface; skip those so the
-        // visible play area starts right at the menu/HUD. Centred
-        // horizontally, letterboxed 20 px top + bottom.
+        const int gameH = 240;
         int xCrop = (srcW - gameW) / 2;        // 16 for 352
         int yCrop = 40;
         if (xCrop < 0) xCrop = 0;
 
-        const int yOff = (dstH - gameH) / 2;   // 20
-
-        int rowsToCopy = (srcH < gameH) ? srcH : gameH;
-        int colsToCopy = (srcW < gameW) ? srcW : gameW;
+        int rowsToCopy = (srcH - yCrop < gameH) ? (srcH - yCrop) : gameH;
+        if (rowsToCopy < 0) rowsToCopy = 0;
+        int colsToCopy = (srcW - xCrop < gameW) ? (srcW - xCrop) : gameW;
         for (int y = 0; y < rowsToCopy; y++) {
             const uint8_t* srcPtr = src + (y + yCrop) * srcW + xCrop;
-            uint8_t* dstPtr = dst + (y + yOff) * dstW;
+            uint8_t* dstPtr = dst + y * dstW;
             memcpy(dstPtr, srcPtr, (size_t)colsToCopy);
         }
     }

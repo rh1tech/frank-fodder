@@ -624,40 +624,41 @@ static inline bool hdmi_init() {
 void graphics_set_palette_hdmi(uint8_t i, uint32_t color888) {
     palette[i] = color888 & 0x00ffffff;
 
-    // For HDMI sync control indices (240-243), find nearest color in the
-    // upper font palette range 244-255. Searching the *whole* visible
-    // range 0..239+244..255 used to map font shadows to dark background
-    // colors (e.g., black snow-edge), making title text unreadable. The
-    // font palette indices live in 0xF0..0xFF and visually similar shades
-    // to 240..243 sit at 244..247 — same color family, just shifted past
-    // the reserved slots.
+    // For HDMI sync control indices (240-243), defer the nearest-color
+    // search: the game's PaletteSet writes 0..255 in order, so when
+    // palette[240..243] arrives the upper font palette[244..255] is still
+    // stale from the previous frame. Just remember the request and
+    // recompute substitutes whenever any palette entry is set, so by the
+    // time the *last* font entry lands, color_substitute[] is correct.
     if (i >= 240 && i <= 243) {
-        uint8_t r = (color888 >> 16) & 0xff;
-        uint8_t g = (color888 >> 8) & 0xff;
-        uint8_t b = color888 & 0xff;
+        // Recompute on subsequent calls below.
+    }
 
-        int best_match = 244 + (i - 240);   // sensible default: same offset
+    // After every palette write, refresh color_substitute[] for indices
+    // 240..243 by finding their nearest colour in the current 244..255
+    // font palette range. This converges to the correct substitute after
+    // PaletteSet finishes a full pass.
+    for (int k = 0; k < 4; k++) {
+        uint32_t want = palette[240 + k];
+        uint8_t  rW = (want >> 16) & 0xff;
+        uint8_t  gW = (want >> 8) & 0xff;
+        uint8_t  bW = want & 0xff;
+        int best_match = 244 + k;
         int best_distance = 999999;
-
         for (int j = 244; j < 256; j++) {
-            uint8_t pr = (palette[j] >> 16) & 0xff;
-            uint8_t pg = (palette[j] >> 8) & 0xff;
-            uint8_t pb = palette[j] & 0xff;
-
-            int dr = r - pr;
-            int dg = g - pg;
-            int db = b - pb;
+            uint32_t c = palette[j];
+            int dr = rW - (int)((c >> 16) & 0xff);
+            int dg = gW - (int)((c >> 8)  & 0xff);
+            int db = bW - (int)( c        & 0xff);
             int distance = dr*dr + dg*dg + db*db;
-
             if (distance < best_distance) {
                 best_distance = distance;
                 best_match = j;
             }
         }
-
-        color_substitute[i - 240] = best_match;
-        return;
+        color_substitute[k] = best_match;
     }
+    if (i >= 240 && i <= 243) return;
 
     uint64_t* conv_color64 = (uint64_t *)conv_color;
     const uint8_t R = (color888 >> 16) & 0xff;
