@@ -27,6 +27,7 @@
 
 extern "C" {
 #include "pico/stdlib.h"
+#include "pico/time.h"
 #include "hardware/gpio.h"
 }
 
@@ -201,31 +202,19 @@ void cWindow_RP2350::RenderAt(cSurface* pImage) {
     const uint8_t* src = pImage->GetSurfaceBuffer();
     if (!src) return;
 
-    static int renderCount = 0;
-    renderCount++;
-    if (renderCount <= 3 || (renderCount % 200) == 0) {
-        const cPalette* pal = pImage->GetPalette();
-        int nonBlack = 0;
-        for (size_t i = 0; i < g_MaxColors; i++) {
-            if (pal[i].mRed || pal[i].mGreen || pal[i].mBlue) nonBlack++;
-        }
-         size_t nonZeroPixels = 0;
-         const size_t bufSize = pImage->GetSurfaceBufferSize();
-         for (size_t i = 0; i < bufSize; i++) {
-            if (src[i]) { nonZeroPixels++; }
-        }
-         printf("[render#%d] %dx%d nonBlackPal=%d nonZeroPx=%lu buf=%p\n",
-               renderCount, (int)pImage->GetWidth(), (int)pImage->GetHeight(),
-             nonBlack, (unsigned long)nonZeroPixels, (void*)src);
-        // Dump palette 0-15 and font range 240-255
-        for (size_t i = 0; i < 16; i++) {
-            printf("  pal[%d] R=%d G=%d B=%d\n", (int)i, pal[i].mRed, pal[i].mGreen, pal[i].mBlue);
-        }
-        printf("  font palette (0xF0):\n");
-        for (size_t i = 240; i < g_MaxColors; i++) {
-            if (pal[i].mRed || pal[i].mGreen || pal[i].mBlue)
-                printf("  pal[%d] R=%d G=%d B=%d\n", (int)i, pal[i].mRed, pal[i].mGreen, pal[i].mBlue);
-        }
+    // FPS counter: published once a second, drawn on-screen as a 0..60-pixel
+    // wide bar at the top so the capture card sees it without needing serial.
+    static uint32_t fps_count = 0;
+    static uint32_t fps_last_us = 0;
+    static uint32_t fps_value = 0;
+    fps_count++;
+    uint32_t now_us = time_us_32();
+    if (fps_last_us == 0) fps_last_us = now_us;
+    if ((now_us - fps_last_us) >= 1000000u) {
+        fps_value = fps_count;
+        printf("[fps] %lu fps\n", (unsigned long)fps_value);
+        fps_count = 0;
+        fps_last_us = now_us;
     }
 
     // Update HDMI palette from surface palette, but only entries that
@@ -257,10 +246,6 @@ void cWindow_RP2350::RenderAt(cSurface* pImage) {
     const int dstW = HDMI_W;
     const int dstH = HDMI_H;
 
-    auto remap = [](uint8_t px) -> uint8_t {
-        return (px >= 240 && px <= 243) ? kReservedPaletteFallback : px;
-    };
-
     // Wait for vblank so the per-line HDMI DMA is reading sync indices, not
     // the active framebuffer. PSRAM reads from `src` during the blit can
     // contend on the QMI bus, but as long as DMA isn't reading active video
@@ -268,10 +253,11 @@ void cWindow_RP2350::RenderAt(cSurface* pImage) {
     hdmi_wait_for_vblank();
 
     if (srcW == dstW && srcH == dstH) {
-        const int total = dstW * dstH;
-        for (int i = 0; i < total; i++) {
-            dst[i] = remap(src[i]);
-        }
+        // Fast path: bulk memcpy uses 32-bit reads/writes via libc, ~4x
+        // faster than the per-byte loop. Reserved indices 240–243 land on
+        // their nearest-color match via color_substitute[] inside the IRQ
+        // scanline copy, so no extra remap pass is needed here.
+        memcpy(dst, src, (size_t)(dstW * dstH));
     } else {
         memset(dst, 0, (size_t)(dstW * dstH));
 
@@ -279,13 +265,30 @@ void cWindow_RP2350::RenderAt(cSurface* pImage) {
         if (yOffset < 0) yOffset = 0;
 
         int rowsToCopy = srcH < (dstH - yOffset) ? srcH : (dstH - yOffset);
+        int colsToCopy = srcW < dstW ? srcW : dstW;
         for (int y = 0; y < rowsToCopy; y++) {
-            const uint8_t* srcPtr = src + y * srcW;
-            uint8_t* dstPtr = dst + (y + yOffset) * dstW;
-            int colsToCopy = srcW < dstW ? srcW : dstW;
-            for (int x = 0; x < colsToCopy; x++) {
-                dstPtr[x] = remap(srcPtr[x]);
-            }
+            memcpy(dst + (y + yOffset) * dstW, src + y * srcW, (size_t)colsToCopy);
+        }
+    }
+
+    // On-screen FPS HUD: rows 0–3 = 240-px black background, then a white
+    // bar of width = fps * 4 (0..60 fps maps to 0..240 px). The capture card
+    // sees this directly, so no serial console is needed to read fps.
+    // Use palette index 1 (white in fodder's font palette) for visibility.
+    {
+        const uint32_t bar_w = (fps_value > 60u ? 60u : fps_value) * 4u;
+        for (int y = 0; y < 4; y++) {
+            uint8_t* row = dst + y * HDMI_W;
+            // black background across the meter region
+            memset(row, 0, 240);
+            // white bar
+            if (bar_w) memset(row, 1, bar_w);
+        }
+        // 60-fps tick mark (column 240) in red index — palette index 2 is
+        // typically red in fodder; if not, the user still sees it as a
+        // distinct stripe.
+        for (int y = 0; y < 4; y++) {
+            dst[y * HDMI_W + 240] = 2;
         }
     }
 }

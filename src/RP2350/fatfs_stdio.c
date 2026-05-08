@@ -468,7 +468,17 @@ extern void *__real_realloc(void *ptr, size_t size);
 // Small allocations stay in SRAM where free/realloc work properly.
 #define PSRAM_SPILL_THRESHOLD 0
 
+// Allocations >= this size skip SRAM entirely and go straight to PSRAM.
+// Without this, a single 600+ KB allocation (e.g. game data buffer) would
+// fragment SRAM and force smaller hot buffers (game surfaces) into PSRAM.
+// 192KB is a sweet spot: cSurface (128 KB) still tries SRAM first, but a
+// 650 KB asset cache jumps straight to PSRAM.
+#define PSRAM_DIRECT_THRESHOLD (192 * 1024)
+
 void *__wrap_malloc(size_t size) {
+    if (size >= PSRAM_DIRECT_THRESHOLD) {
+        return psram_malloc(size);
+    }
     void *p = __real_malloc(size);
     if (!p && size >= PSRAM_SPILL_THRESHOLD) {
         printf("[malloc] SRAM fail size=%lu caller=%p\n",
@@ -487,9 +497,14 @@ void __wrap_free(void *ptr) {
 }
 
 void *__wrap_calloc(size_t nmemb, size_t size) {
+    size_t total = nmemb * size;
+    if (total >= PSRAM_DIRECT_THRESHOLD) {
+        void *p = psram_malloc(total);
+        if (p) memset(p, 0, total);
+        return p;
+    }
     void *p = __real_calloc(nmemb, size);
-    if (!p && nmemb * size >= PSRAM_SPILL_THRESHOLD) {
-        size_t total = nmemb * size;
+    if (!p && total >= PSRAM_SPILL_THRESHOLD) {
          printf("[calloc] SRAM fail nmemb=%lu size=%lu total=%lu caller=%p\n",
                (unsigned long)nmemb, (unsigned long)size, (unsigned long)total,
              __builtin_return_address(0));

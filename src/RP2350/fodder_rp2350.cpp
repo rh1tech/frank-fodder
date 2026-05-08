@@ -56,8 +56,11 @@ static void rp2350_audio_init(void) {
     cfg.pio            = pio0;
     cfg.sm             = 0;
     cfg.volume         = 255;
-    // Buffer size: ~10ms at 22050 Hz stereo = 220 frames
-    cfg.dma_trans_count = 220;
+    // Buffer size: ~40ms at 22050 Hz stereo = 880 frames. Larger buffer
+    // → fewer audio fill IRQs → less flash XIP traffic from Paula synth →
+    // more CPU left for the game thread. At the cost of ~30ms more audio
+    // latency (imperceptible for a 50Hz game).
+    cfg.dma_trans_count = 880;
 
     i2s_init(&cfg);
 }
@@ -115,9 +118,8 @@ extern "C" void fodder_rp2350_main(void) {
     fflush(stdout);
     sleep_ms(200);
 
-    // Disable USB stdio driver to reduce printf overhead during gameplay.
-    // Keep TinyUSB background task alive so picotool can still reboot for flashing.
-    stdio_set_driver_enabled(&stdio_usb, false);
+    // USB stdio kept enabled to print [fps] each second.
+    // stdio_set_driver_enabled(&stdio_usb, false);
 
     g_Fodder->Start();
 

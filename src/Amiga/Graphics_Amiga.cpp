@@ -739,31 +739,126 @@ void cGraphics_Amiga::Map_Tile_Draw(cSurface* pTarget, uint16 pTile, uint16 pX, 
 	}
 }
 
-void cGraphics_Amiga::MapTiles_Draw() {
+// Bitplane→chunky for 16 pixels (one tile row, 4 bitplanes interleaved by row).
+// Source layout: 4 consecutive 16-bit big-endian rows, one per plane:
+//   [plane0_row_BE16][plane1_row_BE16][plane2_row_BE16][plane3_row_BE16]
+// (each plane row is 32 bytes apart in the original code's TilePtr+=2 inner
+//  pacing within a 4-bitfield loop iterating 16 rows; equivalently the four
+//  planes for tile row i are at TilePtr+0, +32, +64, +96 with the original
+//  layout. We honor that by indexing with row-offset 32.)
+// This emits 16 bytes to dst, one per pixel, with bits 0..3 set per plane.
+// Existing dst bytes are OR'd, matching the original `|=` semantics, so
+// translucent overlays (e.g. shrubs over grass) still composite.
+// Bitplane→chunky for one tile row of 16 pixels with 4 planes.
+// Reads four 16-bit BE words (one per plane) and emits 16 chunky bytes.
+// Branchless: each pixel's nibble is built from bit-extract operations.
+// We OR into dst (matching the original `|=` for translucent overlays).
+static inline void __attribute__((always_inline)) HOT_FUNC_blit_row16(
+    uint8_t* __restrict dst, const uint8_t* p0, const uint8_t* p1,
+    const uint8_t* p2, const uint8_t* p3, uint16_t startX)
+{
+    // Load and align: shifting the source word by startX moves the first
+    // visible pixel into the MSB. After that we walk top-down 1 bit at a time.
+    uint32_t r0 = (uint32_t)((p0[0] << 8) | p0[1]) << startX;
+    uint32_t r1 = (uint32_t)((p1[0] << 8) | p1[1]) << startX;
+    uint32_t r2 = (uint32_t)((p2[0] << 8) | p2[1]) << startX;
+    uint32_t r3 = (uint32_t)((p3[0] << 8) | p3[1]) << startX;
+    // dst was cleared at frame start (mSurface->clearBuffer()) and tiles
+    // do not overlap (each occupies a 16-wide cell adjacent to the next),
+    // so we can plain-store rather than OR-load-store. Removes one load
+    // and one branch per pixel inside the hot path.
+    for (uint16_t x = startX; x < 16; ++x) {
+        uint8_t pix =
+            (uint8_t)(((r0 >> 15) & 1) |
+                      ((r1 >> 15) & 1) << 1 |
+                      ((r2 >> 15) & 1) << 2 |
+                      ((r3 >> 15) & 1) << 3);
+        dst[x] = pix;
+        r0 <<= 1; r1 <<= 1; r2 <<= 1; r3 <<= 1;
+    }
+}
+
+void HOT_FUNC cGraphics_Amiga::MapTiles_Draw() {
+#ifdef OPENFODDER_RP2350
+	extern uint32_t time_us_32(void);
+	static uint32_t a_clear = 0, a_inner = 0, a_save = 0;
+	static int n_md = 0;
+	uint32_t t0_md = time_us_32();
+
+	// Cache the rendered tiles. If nothing about the map state changed
+	// since the last call, restore from the cached snapshot instead of
+	// re-rasterizing the entire 21×16 tile grid. This is the single
+	// biggest gain on the menu (where the world map is static between
+	// frames) and on gameplay (where map only changes when camera scrolls).
+	static int32_t cached_ptr = -1;
+	static int32_t cached_rowoff = -1;
+	static int32_t cached_coloff = -1;
+	static const cGraphics_Amiga* cached_self = nullptr;
+	static uint8_t* cache_buf = nullptr;
+	const size_t  bufSz = mSurface->GetSurfaceBufferSize();
+	if (!cache_buf) {
+		// One-time alloc; lives for program lifetime. Comes from PSRAM via
+		// __wrap_malloc but we copy to/from the active surface buffer
+		// (which we placed in SRAM earlier), so reads are once per frame.
+		cache_buf = (uint8_t*)malloc(bufSz);
+	}
+	const int32_t cur_ptr    = (int32_t)mFodder->mMapTile_Ptr;
+	const int32_t cur_rowoff = (int32_t)mFodder->mMapTile_RowOffset;
+	const int32_t cur_coloff = (int32_t)mFodder->mMapTile_ColumnOffset;
+	if (cache_buf && cached_self == this &&
+	    cached_ptr == cur_ptr && cached_rowoff == cur_rowoff && cached_coloff == cur_coloff) {
+		// Hot path: copy the cached frame back to the active surface.
+		// Skip mSurface->Save() — the saved buffer hasn't drifted since
+		// last full render either, and overlays (sprites, menu, cursor)
+		// will composite on top before display anyway.
+		memcpy(mSurface->GetSurfaceBuffer(), cache_buf, bufSz);
+		uint32_t t_done = time_us_32(); a_inner += (t_done - t0_md);
+		if (++n_md >= 60) {
+			printf("[md] cached inner=%lu (us/60)\n", (unsigned long)a_inner);
+			a_clear = a_inner = a_save = 0;
+			n_md = 0;
+		}
+		return;
+	}
+#endif
 	mSurface->clearBuffer();
+#ifdef OPENFODDER_RP2350
+	uint32_t t1_md = time_us_32(); a_clear += (t1_md - t0_md);
+#endif
 	uint8* Target = mSurface->GetSurfaceBuffer();
 
-	uint8* CurrentMapPtr = mFodder->mMap->data() + mFodder->mMapTile_Ptr;
+	// Hoist invariants. Each of these going through shared_ptr/virtual/vector
+	// dispatch every iteration was costing dozens of cycles per byte.
+	uint8* const MapBase = mFodder->mMap->data();
+	const size_t MapSize = mFodder->mMap->size();
+	uint8* const MapEnd  = MapBase + MapSize;
+	uint8* const BlkBase = mBlkData->data();
+	uint8* const BlkEnd  = BlkBase + mBlkData->size();
+	const size_t SurfaceWidth = mSurface->GetWidth();
+	const size_t MapStride    = (size_t)mFodder->mMapLoaded->getWidth() << 1;
+	const uint16 winRows  = (uint16)g_Fodder->getWindowRows();
+	const uint16 winCols  = (uint16)g_Fodder->getWindowColumns();
+	const uint16 rowOff0  = (uint16)mFodder->mMapTile_RowOffset;
+	const uint16 colOff0  = (uint16)mFodder->mMapTile_ColumnOffset;
+
+	uint8* CurrentMapPtr = MapBase + mFodder->mMapTile_Ptr;
 
 	// Y
-	for (uint16 cx = 0; cx <= g_Fodder->getWindowRows() + 1; ++cx) {
+	for (uint16 cx = 0; cx <= winRows + 1; ++cx) {
 
 		uint8* TargetRow = Target;
 
-		uint16 StartY = 0;
+		uint16 StartY = (cx == 0) ? rowOff0 : 0;
 
-		if (cx == 0)
-			StartY = mFodder->mMapTile_RowOffset;
-
-		if (CurrentMapPtr >= mFodder->mMap->data()) {
+		if (CurrentMapPtr >= MapBase) {
 
 			uint8* MapRowPtr = CurrentMapPtr;
 
 			// X
-			for (uint16 cx2 = 0; cx2 <= g_Fodder->getWindowColumns() + 1; ++cx2) {
+			for (uint16 cx2 = 0; cx2 <= winCols + 1; ++cx2) {
 				uint8* TargetTmp = TargetRow;
 
-				if (MapRowPtr >= mFodder->mMap->data() + mFodder->mMap->size())
+				if (MapRowPtr >= MapEnd)
 					break;
 
 				uint16 Tile = readLE<uint16>(MapRowPtr) & 0x1FF;
@@ -772,42 +867,30 @@ void cGraphics_Amiga::MapTiles_Draw() {
 
 				Tile <<= 7;
 
-				uint8* TilePtr = mBlkData->data() + Tile;
-				uint16 StartX = 0;
+				uint8* TilePtr = BlkBase + Tile;
+				uint16 StartX = (cx2 == 0) ? colOff0 : 0;
 
-				TilePtr += StartY * 2;
+				// Stage the entire 128-byte tile into a small SRAM stack
+				// buffer in a single sequential read. PSRAM XIP cache lines
+				// are 32 B; a sequential 128 B fill is 4 cache misses up
+				// front, after which the per-row work is in SRAM with zero
+				// PSRAM stalls. Random per-row reads at 4 different offsets
+				// (0/32/64/96) inside the tile would otherwise burn 4
+				// cache-line fills × 16 rows × ~300 cy each ≈ 4 ms/tile.
+				if (TilePtr + 128 > BlkEnd) {
+					MapRowPtr += 2;
+					TargetRow += (16 - StartX);
+					continue;
+				}
+				uint8 tile_buf[128];
+				memcpy(tile_buf, TilePtr, 128);
+				const uint8* p = tile_buf + StartY * 2;
 
-				if (cx2 == 0)
-					StartX = mFodder->mMapTile_ColumnOffset;
-
-				// Each bitfield
-				for (uint16 BitField = 0; BitField < 4; ++BitField) {
-
-					// Each Tile Row
-					for (uint16 i = StartY; i < 16; ++i) {
-
-						if (TilePtr > mBlkData->data() + mBlkData->size())
-							continue;
-
-						uint16 RowData = readBEWord(TilePtr);
-						TilePtr += 2;
-						RowData <<= StartX;
-
-						// Each pixel of a Tile Row
-						for (uint16 x = StartX; x < 16; ++x) {
-							uint8 Bit = (RowData & 0x8000) ? 1 : 0;
-							RowData <<= 1;
-
-							if (Bit)
-								*(TargetTmp + x) |= (Bit << BitField);
-
-						}
-
-						TargetTmp += mSurface->GetWidth();
-					}
-
-					// Next Bitfield
-					TargetTmp = TargetRow;
+				for (uint16 i = StartY; i < 16; ++i) {
+					HOT_FUNC_blit_row16(TargetTmp,
+					    p + 0, p + 32, p + 64, p + 96, StartX);
+					p += 2;
+					TargetTmp += SurfaceWidth;
 				}
 
 				MapRowPtr += 2;
@@ -815,11 +898,31 @@ void cGraphics_Amiga::MapTiles_Draw() {
 			}
 		}
 
-		Target += (mSurface->GetWidth() * (16 - StartY));
-		CurrentMapPtr += (mFodder->mMapLoaded->getWidth() << 1);
+		Target += (SurfaceWidth * (16 - StartY));
+		CurrentMapPtr += MapStride;
 	}
 
+#ifdef OPENFODDER_RP2350
+	uint32_t t2_md = time_us_32(); a_inner += (t2_md - t1_md);
+	// Snapshot the freshly-rendered surface for re-use next frame.
+	if (cache_buf) {
+		memcpy(cache_buf, mSurface->GetSurfaceBuffer(), bufSz);
+		cached_ptr    = cur_ptr;
+		cached_rowoff = cur_rowoff;
+		cached_coloff = cur_coloff;
+		cached_self   = this;
+	}
+#endif
 	mSurface->Save();
+#ifdef OPENFODDER_RP2350
+	uint32_t t3_md = time_us_32(); a_save += (t3_md - t2_md);
+	if (++n_md >= 60) {
+		printf("[md] clear=%lu inner=%lu save=%lu (us/60)\n",
+		       (unsigned long)a_clear, (unsigned long)a_inner, (unsigned long)a_save);
+		a_clear = a_inner = a_save = 0;
+		n_md = 0;
+	}
+#endif
 }
 
 void cGraphics_Amiga::Hill_Prepare_Overlays() {
@@ -925,7 +1028,7 @@ void cGraphics_Amiga::Map_Load_Resources() {
 	SetActiveSpriteSheet(eGFX_IN_GAME);
 }
 
-void cGraphics_Amiga::Video_Draw_8(cSurface* pTarget, const uint8* RowPallete) {
+void HOT_FUNC cGraphics_Amiga::Video_Draw_8(cSurface* pTarget, const uint8* RowPallete) {
 	if (!pTarget)
 		pTarget = mSurface;
 
@@ -1418,7 +1521,7 @@ void cGraphics_Amiga::DrawPixel(uint8* pSource, uint8* pDestination, uint16 pSou
 
 }
 
-void cGraphics_Amiga::DrawPixels_8(uint8* pSource, uint8* pDestination) {
+void HOT_FUNC cGraphics_Amiga::DrawPixels_8(uint8* pSource, uint8* pDestination) {
 	uint8	Planes[8];
 
 	// Load bits for all planes

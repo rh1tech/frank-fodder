@@ -38,6 +38,13 @@
 
 #ifdef OPENFODDER_RP2350
 #include "RP2350/sdl_stub.h"
+#include "pico/platform.h"
+
+// HOT_FUNC: place this function/method in SRAM instead of flash XIP. Use on
+// per-frame inner-loop code where flash cache misses dominate latency.
+// Must be applied to the DEFINITION (not declaration). The section name is
+// .time_critical.* which the linker pulls into RAM.
+#define HOT_FUNC __attribute__((section(".time_critical.hot")))
 
 namespace std {
 	struct rp2350_null_ostream {
@@ -58,6 +65,7 @@ namespace std {
 	inline rp2350_null_ostream& endl(rp2350_null_ostream& stream) { return stream; }
 }
 #else
+#define HOT_FUNC
 #include <iostream>
 #include <SDL3/SDL.h>
 #ifdef EMSCRIPTEN

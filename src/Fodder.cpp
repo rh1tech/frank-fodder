@@ -549,6 +549,13 @@ int16 cFodder::Phase_Loop()
 
 void cFodder::Video_Sleep(cSurface *pSurface, const bool pShrink, const bool pVsync)
 {
+#ifdef OPENFODDER_RP2350
+    extern uint32_t time_us_32(void);
+    static uint32_t accum_lock = 0, accum_render = 0, accum_wait = 0,
+                    accum_cycle = 0, accum_events = 0;
+    static int      sample_n = 0;
+    uint32_t t0 = time_us_32();
+#endif
     mVideo_Ticked = false;
     mVideo_Done = true;
     if (!pSurface)
@@ -558,6 +565,9 @@ void cFodder::Video_Sleep(cSurface *pSurface, const bool pShrink, const bool pVs
 
     {
         std::lock_guard<std::mutex> lock(mSurfaceMtx);
+#ifdef OPENFODDER_RP2350
+        uint32_t t1 = time_us_32(); accum_lock += (t1 - t0);
+#endif
 
         if (!mStartParams->mDisableVideo)
         {
@@ -572,9 +582,9 @@ void cFodder::Video_Sleep(cSurface *pSurface, const bool pShrink, const bool pVs
             mSurface->Restore();
         }
     }
-
-    static int vsleepN = 0;
-    if (vsleepN < 5) printf("[vsleep#%d] rendered\n", vsleepN);
+#ifdef OPENFODDER_RP2350
+    uint32_t t2 = time_us_32(); accum_render += (t2 - t0);
+#endif
 
     // If not in vsync mode, then wait for the Amiga 50Hz Interrupt
 #if defined(_OFED) || defined(EMSCRIPTEN)
@@ -588,19 +598,39 @@ void cFodder::Video_Sleep(cSurface *pSurface, const bool pShrink, const bool pVs
         }
     }
 #endif
+#ifdef OPENFODDER_RP2350
+    uint32_t t3 = time_us_32(); accum_wait += (t3 - t2);
+#endif
 
-    if (vsleepN < 5) printf("[vsleep#%d] ticked\n", vsleepN);
     mWindow->Cycle();
-    if (vsleepN < 5) printf("[vsleep#%d] cycle\n", vsleepN);
+#ifdef OPENFODDER_RP2350
+    uint32_t t4 = time_us_32(); accum_cycle += (t4 - t3);
+#endif
     eventsProcess();
-    if (vsleepN < 5) { printf("[vsleep#%d] events\n", vsleepN); vsleepN++; }
+#ifdef OPENFODDER_RP2350
+    uint32_t t5 = time_us_32(); accum_events += (t5 - t4);
+    if (++sample_n >= 60) {
+        printf("[prof] render=%lu wait=%lu cycle=%lu events=%lu (us, sum of 60 frames; lock=%lu)\n",
+               (unsigned long)accum_render, (unsigned long)accum_wait,
+               (unsigned long)accum_cycle, (unsigned long)accum_events,
+               (unsigned long)accum_lock);
+        accum_lock = accum_render = accum_wait = accum_cycle = accum_events = 0;
+        sample_n = 0;
+    }
+#endif
 }
 
 /**
  * Interrupt screen redraw
  */
-void cFodder::Interrupt_Redraw()
+void HOT_FUNC cFodder::Interrupt_Redraw()
 {
+#ifdef OPENFODDER_RP2350
+    extern uint32_t time_us_32(void);
+    static uint32_t a_phase = 0, a_cb = 0, a_map = 0, a_spr = 0, a_side = 0, a_cur = 0;
+    static int n = 0;
+    uint32_t t0 = time_us_32();
+#endif
     {
         std::lock_guard<std::mutex> lock(mSurfaceMtx);
 
@@ -615,10 +645,16 @@ void cFodder::Interrupt_Redraw()
             mGame_Data.mDemoRecorded.Tick();
 
         Phase_Loop_Interrupt();
+#ifdef OPENFODDER_RP2350
+        uint32_t t1 = time_us_32(); a_phase += (t1 - t0);
+#endif
 
         if (mInterruptCallback)
         {
             mInterruptCallback();
+#ifdef OPENFODDER_RP2350
+            uint32_t t2 = time_us_32(); a_cb += (t2 - t1);
+#endif
         }
         else
         {
@@ -628,14 +664,36 @@ void cFodder::Interrupt_Redraw()
                 {
                     mGraphics->MapTiles_Draw();
                 }
+#ifdef OPENFODDER_RP2350
+                uint32_t t2 = time_us_32(); a_map += (t2 - t1);
+#endif
                 Sprites_Draw();
+#ifdef OPENFODDER_RP2350
+                uint32_t t3 = time_us_32(); a_spr += (t3 - t2);
+#endif
                 mGraphics->Sidebar_Copy_To_Surface(0, mSurface);
+#ifdef OPENFODDER_RP2350
+                uint32_t t4 = time_us_32(); a_side += (t4 - t3);
+#endif
                 Mouse_DrawCursor();
+#ifdef OPENFODDER_RP2350
+                uint32_t t5 = time_us_32(); a_cur += (t5 - t4);
+#endif
             }
         }
         mVideo_Done = false;
         mVideo_Ticked = true;
     }
+#ifdef OPENFODDER_RP2350
+    if (++n >= 60) {
+        printf("[ir] phase=%lu cb=%lu map=%lu spr=%lu side=%lu cur=%lu (us/60)\n",
+               (unsigned long)a_phase, (unsigned long)a_cb,
+               (unsigned long)a_map, (unsigned long)a_spr,
+               (unsigned long)a_side, (unsigned long)a_cur);
+        a_phase = a_cb = a_map = a_spr = a_side = a_cur = 0;
+        n = 0;
+    }
+#endif
 }
 
 /**
@@ -684,7 +742,7 @@ void cFodder::Interrupt_Sim_Tick()
 }
 #endif
 
-void cFodder::Phase_Loop_Interrupt()
+void HOT_FUNC cFodder::Phase_Loop_Interrupt()
 {
 
     // Input disabled or Mission not paused?
@@ -2676,7 +2734,7 @@ void cFodder::Phase_TextSprite_Create_GameOver(sSprite *pData2C)
         Music_Play(8);
 }
 
-void cFodder::Sprites_Draw(cSurface *pSurface)
+void HOT_FUNC cFodder::Sprites_Draw(cSurface *pSurface)
 {
 
     std::lock_guard<std::mutex> lock(mSpriteMtx);
