@@ -238,19 +238,37 @@ void cWindow_RP2350::RenderAt(cSurface* pImage) {
     }
 
     // Update HDMI palette from surface palette, but only entries that
-    // actually changed.
+    // actually changed. The font palette range 0xf0..0xff is overridden
+    // with a hardcoded white→black gradient because the HDMI driver
+    // reserves 0xf0..0xf3 as TMDS sync-control indices and substitutes
+    // them at scan-out with the nearest-color match in 0xf4..0xff.
     //
-    // The font palette range 0xf0..0xff is overridden to pure white. The
-    // game's font glyphs use this whole range as their bright/AA shades,
-    // but the HDMI driver also reserves 0xf0..0xf3 as TMDS sync-control
-    // indices and substitutes them with the nearest match in 0xf4..0xff.
-    // The supplied palette puts the brightest shades in 0xf0..0xf3 and
-    // the darker ones in 0xf4..0xff, so the nearest-match lookup always
-    // collapses to a dark color and the title text reads as near-black.
-    // Forcing the whole 0xf0..0xff range to white sidesteps the lookup
-    // and renders the OPEN FODDER title (and other large-font text)
-    // bright white. The rest of the palette is passed through unchanged
-    // so the scene colors match the previous build.
+    // The game's source pixels use 0xf1 (letter body), 0xf2 (AA), and
+    // 0xf4 (drop shadow). For the substitute lookup to land on the
+    // right shade, palette[0xf1] must match an entry in 0xf4..0xff. We
+    // populate 0xff with white, 0xfe/0xfd with mid grays, and 0xf4 with
+    // the shadow color. palette[0xf0..0xf3] mirrors the brightness it
+    // wants the substitute to pick. The rest of the palette is passed
+    // through unchanged so the scene colors stay correct.
+    static const uint32_t kFontPalette[16] = {
+        0x00000000u, // 0xf0  unused; substitute target = darkest
+        0x00FFFFFFu, // 0xf1  letter body  -> matches palette[0xff]
+        0x00C0C0C0u, // 0xf2  AA           -> matches palette[0xfe]
+        0x00808080u, // 0xf3  darker AA    -> matches palette[0xfd]
+        0x00101020u, // 0xf4  drop shadow (directly displayed)
+        0x00000000u, // 0xf5
+        0x00080808u, // 0xf6
+        0x00101010u, // 0xf7
+        0x00202020u, // 0xf8
+        0x00303030u, // 0xf9
+        0x00404040u, // 0xfa
+        0x00606060u, // 0xfb
+        0x00808080u, // 0xfc
+        0x00808080u, // 0xfd  substitute target for 0xf3
+        0x00C0C0C0u, // 0xfe  substitute target for 0xf2
+        0x00FFFFFFu, // 0xff  substitute target for 0xf1
+    };
+
     const cPalette* pal = pImage->GetPalette();
     {
         static uint32_t last_palette[256] = { 0 };
@@ -258,7 +276,7 @@ void cWindow_RP2350::RenderAt(cSurface* pImage) {
         for (size_t i = 0; i < g_MaxColors; i++) {
             uint32_t c;
             if (i >= 0xf0) {
-                c = 0x00FFFFFFu;
+                c = kFontPalette[i - 0xf0];
             } else {
                 c = ((uint32_t)pal[i].mRed << 16) |
                     ((uint32_t)pal[i].mGreen << 8) |
