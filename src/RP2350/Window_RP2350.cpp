@@ -274,26 +274,7 @@ void cWindow_RP2350::RenderAt(cSurface* pImage) {
         }
     }
 
-    // On-screen FPS HUD: rows 0–3 = 240-px black background, then a white
-    // bar of width = fps * 4 (0..60 fps maps to 0..240 px). The capture card
-    // sees this directly, so no serial console is needed to read fps.
-    // Use palette index 1 (white in fodder's font palette) for visibility.
-    {
-        const uint32_t bar_w = (fps_value > 60u ? 60u : fps_value) * 4u;
-        for (int y = 0; y < 4; y++) {
-            uint8_t* row = dst + y * HDMI_W;
-            // black background across the meter region
-            memset(row, 0, 240);
-            // white bar
-            if (bar_w) memset(row, 1, bar_w);
-        }
-        // 60-fps tick mark (column 240) in red index — palette index 2 is
-        // typically red in fodder; if not, the user still sees it as a
-        // distinct stripe.
-        for (int y = 0; y < 4; y++) {
-            dst[y * HDMI_W + 240] = 2;
-        }
-    }
+    (void)fps_value;
 }
 
 void cWindow_RP2350::RenderShrunk(cSurface* pImage) {
