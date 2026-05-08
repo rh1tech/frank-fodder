@@ -239,14 +239,31 @@ void cWindow_RP2350::RenderAt(cSurface* pImage) {
 
     // Update HDMI palette from surface palette, but only entries that
     // actually changed.
+    //
+    // The font palette range 0xf0..0xff is overridden to pure white. The
+    // game's font glyphs use this whole range as their bright/AA shades,
+    // but the HDMI driver also reserves 0xf0..0xf3 as TMDS sync-control
+    // indices and substitutes them with the nearest match in 0xf4..0xff.
+    // The supplied palette puts the brightest shades in 0xf0..0xf3 and
+    // the darker ones in 0xf4..0xff, so the nearest-match lookup always
+    // collapses to a dark color and the title text reads as near-black.
+    // Forcing the whole 0xf0..0xff range to white sidesteps the lookup
+    // and renders the OPEN FODDER title (and other large-font text)
+    // bright white. The rest of the palette is passed through unchanged
+    // so the scene colors match the previous build.
     const cPalette* pal = pImage->GetPalette();
     {
         static uint32_t last_palette[256] = { 0 };
         static bool first = true;
         for (size_t i = 0; i < g_MaxColors; i++) {
-            uint32_t c = ((uint32_t)pal[i].mRed << 16) |
-                         ((uint32_t)pal[i].mGreen << 8) |
-                          (uint32_t)pal[i].mBlue;
+            uint32_t c;
+            if (i >= 0xf0) {
+                c = 0x00FFFFFFu;
+            } else {
+                c = ((uint32_t)pal[i].mRed << 16) |
+                    ((uint32_t)pal[i].mGreen << 8) |
+                     (uint32_t)pal[i].mBlue;
+            }
             if (first || c != last_palette[i]) {
                 graphics_set_palette((uint8_t)i, c);
                 last_palette[i] = c;
