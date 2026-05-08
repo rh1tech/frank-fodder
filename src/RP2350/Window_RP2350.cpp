@@ -274,27 +274,29 @@ void cWindow_RP2350::RenderAt(cSurface* pImage) {
     if (srcW == dstW && srcH == dstH) {
         memcpy(dst, src, (size_t)(dstW * dstH));
     } else {
-        // Center-crop the source to fit 320x240. Source is typically
-        // 352x364 (Amiga); we drop equal margins on each side to keep the
-        // game's 1:1 pixel aspect ratio. Top crop is biased downward
-        // because the visible play area sits in the middle/bottom of the
-        // source surface.
+        // Game logical resolution is 320x200 (the visible play area inside
+        // the 352x364 surface). Letterbox vertically into the 320x240 HDMI
+        // buffer with 20 px black bars top + bottom; horizontally take the
+        // centred 320 cols.
         memset(dst, 0, (size_t)(dstW * dstH));
 
-        int xCrop = (srcW - dstW) / 2;        // 16 for 352->320
-        int yCrop = (srcH - dstH) / 2;        // 62 for 364->240
+        const int gameW = 320;
+        const int gameH = 200;
+        // 320x200 viewport from the source. The Amiga build leaves 40 rows
+        // of margin at the top of its 352x364 surface; skip those so the
+        // visible play area starts right at the menu/HUD. Centred
+        // horizontally, letterboxed 20 px top + bottom.
+        int xCrop = (srcW - gameW) / 2;        // 16 for 352
+        int yCrop = 40;
         if (xCrop < 0) xCrop = 0;
-        if (yCrop < 0) yCrop = 0;
 
-        int colsToCopy = srcW < dstW ? srcW : dstW;
-        int rowsToCopy = srcH < dstH ? srcH : dstH;
-        // Letterbox/pillarbox positions when source is smaller than dst
-        int xPad = (dstW - colsToCopy) / 2;
-        int yPad = (dstH - rowsToCopy) / 2;
+        const int yOff = (dstH - gameH) / 2;   // 20
 
+        int rowsToCopy = (srcH < gameH) ? srcH : gameH;
+        int colsToCopy = (srcW < gameW) ? srcW : gameW;
         for (int y = 0; y < rowsToCopy; y++) {
             const uint8_t* srcPtr = src + (y + yCrop) * srcW + xCrop;
-            uint8_t* dstPtr = dst + (y + yPad) * dstW + xPad;
+            uint8_t* dstPtr = dst + (y + yOff) * dstW;
             memcpy(dstPtr, srcPtr, (size_t)colsToCopy);
         }
     }

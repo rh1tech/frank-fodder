@@ -624,16 +624,22 @@ static inline bool hdmi_init() {
 void graphics_set_palette_hdmi(uint8_t i, uint32_t color888) {
     palette[i] = color888 & 0x00ffffff;
 
-    // For HDMI sync control indices (240-243), find nearest color in range 0-239
+    // For HDMI sync control indices (240-243), find nearest color in the
+    // upper font palette range 244-255. Searching the *whole* visible
+    // range 0..239+244..255 used to map font shadows to dark background
+    // colors (e.g., black snow-edge), making title text unreadable. The
+    // font palette indices live in 0xF0..0xFF and visually similar shades
+    // to 240..243 sit at 244..247 — same color family, just shifted past
+    // the reserved slots.
     if (i >= 240 && i <= 243) {
         uint8_t r = (color888 >> 16) & 0xff;
         uint8_t g = (color888 >> 8) & 0xff;
         uint8_t b = color888 & 0xff;
 
-        int best_match = 239;
+        int best_match = 244 + (i - 240);   // sensible default: same offset
         int best_distance = 999999;
 
-        for (int j = 0; j < 240; j++) {
+        for (int j = 244; j < 256; j++) {
             uint8_t pr = (palette[j] >> 16) & 0xff;
             uint8_t pg = (palette[j] >> 8) & 0xff;
             uint8_t pb = palette[j] & 0xff;
