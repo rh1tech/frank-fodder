@@ -90,6 +90,13 @@ extern "C" void fodder_rp2350_main(void) {
     params->mDisableIntroVideo  = true;
     params->mDisableSound       = false;
 
+    // Autonomous boot: launch directly into the Christmas Special demo
+    // campaign so the player goes straight from boot to gameplay
+    // without the campaign-select menu. The XMAS data ships in the
+    // pico-resources image we know is on the SD card; if its .ofc is
+    // unreadable Campaign_Load now falls back to the campaign select.
+    params->mCampaignName       = "Amiga Format Christmas Special";
+
     // PS/2 was initialised in main() before SD mount and any other
     // peripheral activity, matching the murmsnes init order. See
     // src/RP2350/main.c.

@@ -3381,7 +3381,18 @@ void cFodder::Game_Setup()
     if (!mGame_Data.Phase_Start())
     {
         g_Debugger->Error("Invalid Mission!");
+#ifdef OPENFODDER_RP2350
+        /* On the embedded port we cannot exit() to a shell — there is
+         * no shell. The most common cause is a campaign .ofc file that
+         * FatFS opens but reads back as zero bytes (e.g. file with a
+         * space in the name on a corrupt index). Flag the phase so the
+         * engine loop drops back to campaign selection instead of
+         * jumping into __breakpoint via libc exit(). */
+        mPhase_Aborted = true;
+        return;
+#else
         exit(1);
+#endif
     }
 
     mPhase_TryAgain = true;

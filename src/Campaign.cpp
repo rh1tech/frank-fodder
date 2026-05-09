@@ -176,9 +176,34 @@ bool cCampaign::LoadCampaign(const std::string& pName, bool pCustom, bool pDirec
         mName = pName.substr(0, Final);
     }
 
-    std::ifstream MissionSetFile(GetPathToCampaign());
-    if (MissionSetFile.is_open()) {
+    const std::string ofcPath = GetPathToCampaign();
+
+    // On RP2350 std::ifstream is broken (the FatFS stdio wrapper aliases
+    // FILE* and FIL* with incompatible layouts, so reads on the parsed
+    // stream return EBADF). Read the bytes via the direct FatFS path
+    // already used by ResourceMan::FileRead and feed them to Json::parse
+    // as a buffer.
+#ifdef OPENFODDER_RP2350
+    auto bytes = g_ResourceMan ? g_ResourceMan->FileRead(ofcPath)
+                                : tSharedBuffer{};
+    if (!bytes || bytes->empty()) {
+        printf("[campaign] missing or empty: '%s'\n", ofcPath.c_str());
+        return false;
+    }
+
+    try {
+        Json MissionSet = Json::parse(bytes->begin(), bytes->end());
+#else
+    std::ifstream MissionSetFile(ofcPath);
+    if (!MissionSetFile.is_open()) {
+        return false;
+    }
+
+    // Parse the campaign JSON. Catch any parse/IO failure instead of
+    // letting it abort the whole game.
+    try {
         Json MissionSet = Json::parse(MissionSetFile);
+#endif
 
         mAuthor = MissionSet["Author"];
         mName = MissionSet["Name"];
@@ -228,9 +253,17 @@ bool cCampaign::LoadCampaign(const std::string& pName, bool pCustom, bool pDirec
             }
         }
         return true;
+    } catch (const std::exception& ex) {
+        printf("[campaign] failed to load '%s' from '%s': %s\n",
+               pName.c_str(), ofcPath.c_str(), ex.what());
+        Clear();
+        return false;
+    } catch (...) {
+        printf("[campaign] failed to load '%s' from '%s' (unknown exception)\n",
+               pName.c_str(), ofcPath.c_str());
+        Clear();
+        return false;
     }
-
-    return false;
 }
 
 /**
