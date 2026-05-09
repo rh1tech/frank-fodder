@@ -108,11 +108,18 @@ static void pio_sm_restart_rx(PIO pio, uint sm) {
 // Mouse PIO Interrupt Handler
 //=============================================================================
 
-// Drain mouse PIO RX FIFO into the ring buffer. Safe to call from both the
-// PIO IRQ handler AND from the main-loop poll path — on RP2350 the mouse
-// PIO IRQ is unreliable for us (see ps2_mouse_poll), so we rely on the
-// poll-path call as the primary source and keep the IRQ as a backup.
-static void mouse_pio_drain(void) {
+// Drain mouse PIO RX FIFO into the ring buffer. Called both from the
+// PIO RX IRQ handler (on every received byte) and from the main-loop
+// poll path (each game frame as a backup, in case the IRQ is briefly
+// blocked).
+//
+// Forced into RAM (.time_critical) — the IRQ fires for every PS/2 byte
+// (~300/s during cursor movement) and during a game frame Core 0 is
+// hammering flash XIP for game code. If this handler stayed in flash,
+// every mouse byte would force an XIP read that evicts hot game code
+// from the cache, dropping fps by ~30%. Keeping the drain path in RAM
+// makes the IRQ effectively free.
+static void __not_in_flash_func(mouse_pio_drain)(void) {
     if (!mouse_pio_initialized || ps2_pio == NULL) return;
     while (!pio_sm_is_rx_fifo_empty(ps2_pio, mouse_sm)) {
         uint32_t raw = pio_sm_get(ps2_pio, mouse_sm);
@@ -139,7 +146,7 @@ static void mouse_pio_drain(void) {
     }
 }
 
-static void mouse_pio_irq_handler(void) {
+static void __not_in_flash_func(mouse_pio_irq_handler)(void) {
     mouse_pio_drain();
 }
 
@@ -723,15 +730,15 @@ static bool mouse_reset_and_init(void) {
     mouse_rx_head = 0;
     mouse_rx_tail = 0;
 
-    // POLL-ONLY mode: do NOT enable the PIO RX IRQ. The IRQ handler
-    // lives in flash; on every received byte it forces an XIP read
-    // which can evict hot game-loop code from the cache. The poll
-    // path inside ps2_mouse_poll() drains the FIFO directly from the
-    // game loop (which is already running each frame), so the IRQ
-    // adds nothing but cache pressure during cursor movement.
+    // Enable the PIO RX IRQ. The handler is pinned to RAM (see
+    // mouse_pio_drain / mouse_pio_irq_handler) so it doesn't disturb
+    // the flash XIP cache. The poll path in ps2_mouse_poll() is a
+    // belt-and-suspenders backup for frames where the game loop runs
+    // before the IRQ fires.
+    mouse_enable_irq();
     mouse_streaming = true;
 
-    printf("Mouse: Streaming mode enabled (poll-only, IRQ disabled)\n");
+    printf("Mouse: Streaming mode enabled (RAM-pinned IRQ)\n");
     return true;
 }
 
