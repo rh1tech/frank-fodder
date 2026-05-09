@@ -113,6 +113,7 @@ static void pio_sm_restart_rx(PIO pio, uint sm) {
 // PIO IRQ is unreliable for us (see ps2_mouse_poll), so we rely on the
 // poll-path call as the primary source and keep the IRQ as a backup.
 static void mouse_pio_drain(void) {
+    if (!mouse_pio_initialized || ps2_pio == NULL) return;
     while (!pio_sm_is_rx_fifo_empty(ps2_pio, mouse_sm)) {
         uint32_t raw = pio_sm_get(ps2_pio, mouse_sm);
 
@@ -721,12 +722,16 @@ static bool mouse_reset_and_init(void) {
     // Clear ring buffer before enabling interrupt reception
     mouse_rx_head = 0;
     mouse_rx_tail = 0;
-    
-    // NOW enable PIO interrupt for non-blocking reception of mouse data
-    mouse_enable_irq();
+
+    // POLL-ONLY mode: do NOT enable the PIO RX IRQ. The IRQ handler
+    // lives in flash; on every received byte it forces an XIP read
+    // which can evict hot game-loop code from the cache. The poll
+    // path inside ps2_mouse_poll() drains the FIFO directly from the
+    // game loop (which is already running each frame), so the IRQ
+    // adds nothing but cache pressure during cursor movement.
     mouse_streaming = true;
 
-    printf("Mouse: Streaming mode enabled with interrupts\n");
+    printf("Mouse: Streaming mode enabled (poll-only, IRQ disabled)\n");
     return true;
 }
 
@@ -950,11 +955,6 @@ bool ps2_mouse_get_state(int16_t *dx, int16_t *dy, int8_t *wheel, uint8_t *butto
     // Process any pending data from the ring buffer
     ps2_mouse_poll();
 
-    // Disable only the mouse PIO interrupt (not all interrupts)
-    // This avoids blocking HDMI and audio
-    uint irq_num = mouse_irq_num();
-    irq_set_enabled(irq_num, false);
-
     // FAILSAFE: If button has been pressed for > 2s without release,
     // force it to released state (handles stuck button from sync errors)
     if (mouse_state.buttons != 0 && mouse_button_press_time != 0) {
@@ -980,9 +980,6 @@ bool ps2_mouse_get_state(int16_t *dx, int16_t *dy, int8_t *wheel, uint8_t *butto
     mouse_state.delta_x = 0;
     mouse_state.delta_y = 0;
     mouse_state.wheel = 0;
-
-    // Re-enable mouse interrupt
-    irq_set_enabled(irq_num, true);
 
     return has_data;
 }

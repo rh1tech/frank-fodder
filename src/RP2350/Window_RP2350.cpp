@@ -162,8 +162,8 @@ void cWindow_RP2350::EventCheck() {
     }
 
     // --- Mouse ---
-    ps2_mouse_poll();
-
+    // ps2_mouse_get_state() already calls ps2_mouse_poll() internally;
+    // no need to poll twice per frame.
     int16_t dx, dy;
     int8_t  wheel;
     uint8_t buttons;
