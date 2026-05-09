@@ -162,12 +162,17 @@ void cWindow_RP2350::EventCheck() {
     }
 
     // --- Mouse ---
-    // ps2_mouse_get_state() already calls ps2_mouse_poll() internally;
-    // no need to poll twice per frame.
+    // Always read state, even if no motion — a button click without
+    // any cursor movement still needs to fire a button event. The
+    // previous gate (only emit events if has_data was true) dropped
+    // every still-cursor click and made the mouse feel unresponsive.
     int16_t dx, dy;
     int8_t  wheel;
     uint8_t buttons;
-    if (ps2_mouse_get_state(&dx, &dy, &wheel, &buttons)) {
+    (void)ps2_mouse_get_state(&dx, &dy, &wheel, &buttons);
+
+    bool moved = (dx != 0) || (dy != 0);
+    if (moved) {
         // Accumulate absolute position (clamped to display)
         mMouseX += (float)dx;
         mMouseY -= (float)dy;  // PS/2 Y is inverted vs screen Y
@@ -176,41 +181,71 @@ void cWindow_RP2350::EventCheck() {
         if (mMouseX >= HDMI_W) mMouseX = (float)(HDMI_W - 1);
         if (mMouseY >= HDMI_H) mMouseY = (float)(HDMI_H - 1);
 
-        // Motion event
         cEvent ev;
         ev.mType = eEvent_MouseMove;
         ev.mPosition         = cPosition((int)mMouseX, (int)mMouseY);
         ev.mPositionRelative = cPosition((int)dx, -(int)dy);
         mEvents.push_back(ev);
-
-        // Button state changes
-        uint8_t changed = mMouseButtons ^ buttons;
-
-        if (changed & 0x01) {
-            cEvent bev;
-            bev.mType   = (buttons & 0x01) ? eEvent_MouseLeftDown : eEvent_MouseLeftUp;
-            bev.mButton = 1;
-            bev.mPosition = cPosition((int)mMouseX, (int)mMouseY);
-            bev.mButtonCount = 1;
-            mEvents.push_back(bev);
-        }
-        if (changed & 0x02) {
-            cEvent bev;
-            bev.mType   = (buttons & 0x02) ? eEvent_MouseRightDown : eEvent_MouseRightUp;
-            bev.mButton = 3;
-            bev.mPosition = cPosition((int)mMouseX, (int)mMouseY);
-            bev.mButtonCount = 1;
-            mEvents.push_back(bev);
-        }
-        if (wheel != 0) {
-            cEvent wev;
-            wev.mType = eEvent_MouseWheel;
-            wev.mPosition = cPosition(0, (int)wheel);
-            mEvents.push_back(wev);
-        }
-
-        mMouseButtons = buttons;
     }
+
+    // Pull edge masks the driver latched since last frame. These cover
+    // the case where the user tapped the button so quickly that
+    // press+release both happened entirely inside one game frame —
+    // the level-only ps2_mouse_get_state() above would see no change
+    // (button is still 0) and we'd drop the click. Edges always fire,
+    // then we resync mMouseButtons to the current level afterwards.
+    uint8_t edge_pressed = 0, edge_released = 0;
+    ps2_mouse_consume_button_edges(&edge_pressed, &edge_released);
+
+    auto emit_button = [&](uint8_t mask, bool down, int sdl_button) {
+        cEvent bev;
+        if (mask == 0x01) {
+            bev.mType = down ? eEvent_MouseLeftDown : eEvent_MouseLeftUp;
+        } else if (mask == 0x02) {
+            bev.mType = down ? eEvent_MouseRightDown : eEvent_MouseRightUp;
+        } else {
+            return;
+        }
+        bev.mButton = (unsigned int)sdl_button;
+        bev.mPosition = cPosition((int)mMouseX, (int)mMouseY);
+        bev.mButtonCount = 1;
+        mEvents.push_back(bev);
+    };
+
+    // 1) Edges latched by the driver (covers ultra-short taps).
+    if (edge_pressed  & 0x01) emit_button(0x01, true,  1);
+    if (edge_released & 0x01) emit_button(0x01, false, 1);
+    if (edge_pressed  & 0x02) emit_button(0x02, true,  3);
+    if (edge_released & 0x02) emit_button(0x02, false, 3);
+
+    // 2) Level changes vs the last frame's reported state. This catches
+    //    the steady-state "still held" / "still released" transitions
+    //    that survive across a frame boundary without a sandwiched
+    //    edge, e.g. a button held longer than one frame.
+    uint8_t changed = mMouseButtons ^ buttons;
+    if (changed & 0x01) {
+        // If the driver already latched the matching edge above, skip
+        // it here so we don't emit duplicate events.
+        bool down = (buttons & 0x01) != 0;
+        uint8_t already = down ? (edge_pressed & 0x01)
+                               : (edge_released & 0x01);
+        if (!already) emit_button(0x01, down, 1);
+    }
+    if (changed & 0x02) {
+        bool down = (buttons & 0x02) != 0;
+        uint8_t already = down ? (edge_pressed & 0x02)
+                               : (edge_released & 0x02);
+        if (!already) emit_button(0x02, down, 3);
+    }
+
+    if (wheel != 0) {
+        cEvent wev;
+        wev.mType = eEvent_MouseWheel;
+        wev.mPosition = cPosition(0, (int)wheel);
+        mEvents.push_back(wev);
+    }
+
+    mMouseButtons = buttons;
 }
 
 // ============================================================

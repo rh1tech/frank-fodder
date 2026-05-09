@@ -111,6 +111,16 @@ bool ps2_mouse_has_wheel(void);
 void ps2_mouse_get_errors(uint32_t *frame_err, uint32_t *parity_err, uint32_t *sync_err);
 
 /**
+ * Atomically read and clear latched button-edge masks since the last
+ * call. *pressed bits indicate 0→1 transitions; *released bits 1→0.
+ * Both can be set for the same button if it was tapped between two
+ * calls — important because the mouse reports at 100 Hz and the
+ * game frame loop polls at ~25-50 Hz, so a quick tap can fall
+ * entirely inside one polling gap.
+ */
+void ps2_mouse_consume_button_edges(uint8_t *pressed, uint8_t *released);
+
+/**
  * Get runtime counters for debugging.
  *   raw_bytes    = total bytes accepted by the PIO IRQ into the ring buffer
  *   valid_packets = total 3-byte (or 4-byte IntelliMouse) packets decoded

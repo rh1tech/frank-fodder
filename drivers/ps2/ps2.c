@@ -501,6 +501,15 @@ static uint32_t mouse_button_press_time = 0;
 static uint8_t mouse_last_buttons = 0;
 static uint32_t mouse_valid_packet_count = 0;
 
+// Sticky press/release masks. Each bit is set when the corresponding
+// button transitioned 0→1 (pressed) or 1→0 (released) since the last
+// ps2_mouse_get_state() call. EventCheck reads them to recover clicks
+// that happened entirely between two get_state() calls (the mouse
+// reports at 100 Hz, the game frame loop runs at ~25-50 Hz, so a
+// quick tap can happen entirely in one game frame's gap).
+static volatile uint8_t mouse_pending_press = 0;
+static volatile uint8_t mouse_pending_release = 0;
+
 static void mouse_process_packet(void) {
     uint8_t status = mouse_packet[0];
 
@@ -548,6 +557,15 @@ static void mouse_process_packet(void) {
     if (new_buttons != mouse_last_buttons) {
         printf("PS2: Button state changed: 0x%02X -> 0x%02X (packet #%lu, status=0x%02X)\n",
                mouse_last_buttons, new_buttons, mouse_valid_packet_count, status);
+
+        // Latch the edges so a short tap that happens entirely between
+        // two ps2_mouse_get_state() calls (host frame >> mouse 100 Hz)
+        // still surfaces as both a press and a release.
+        uint8_t pressed_now  = (new_buttons ^ mouse_last_buttons) & new_buttons;
+        uint8_t released_now = (new_buttons ^ mouse_last_buttons) & mouse_last_buttons;
+        mouse_pending_press   |= pressed_now;
+        mouse_pending_release |= released_now;
+
         mouse_last_buttons = new_buttons;
 
         // Track when buttons are pressed for timeout detection
@@ -989,6 +1007,28 @@ bool ps2_mouse_get_state(int16_t *dx, int16_t *dy, int8_t *wheel, uint8_t *butto
     mouse_state.wheel = 0;
 
     return has_data;
+}
+
+/**
+ * Atomically read and clear the latched press/release edge masks.
+ * Each bit set in *pressed indicates the corresponding button went
+ * 0→1 since the last call; *released bits indicate 1→0 transitions.
+ * Both can be set for the same button if it was tapped (press +
+ * release happened between two calls).
+ */
+void ps2_mouse_consume_button_edges(uint8_t *pressed, uint8_t *released) {
+    /* Mask the mouse PIO IRQ so we don't race the drainer setting the
+     * same bytes we are clearing. */
+    uint irq_num = mouse_irq_num();
+    bool reenable = irq_is_enabled(irq_num);
+    if (reenable) irq_set_enabled(irq_num, false);
+
+    if (pressed)  *pressed  = mouse_pending_press;
+    if (released) *released = mouse_pending_release;
+    mouse_pending_press = 0;
+    mouse_pending_release = 0;
+
+    if (reenable) irq_set_enabled(irq_num, true);
 }
 
 bool ps2_mouse_is_initialized(void) {
