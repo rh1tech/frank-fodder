@@ -23,6 +23,8 @@ if(BOARD_VARIANT STREQUAL "M1")
     set(HDMI_BASE_PIN 6)
     set(PS2_CLK_PIN 0)
     set(PS2_DATA_PIN 1)
+    set(PS2_MOUSE_CLK_PIN 17)
+    set(PS2_MOUSE_DATA_PIN 18)
     set(I2S_DATA_PIN 26)
     set(I2S_CLK_PIN 27)
 else()
@@ -33,6 +35,8 @@ else()
     set(HDMI_BASE_PIN 12)
     set(PS2_CLK_PIN 2)
     set(PS2_DATA_PIN 3)
+    set(PS2_MOUSE_CLK_PIN 0)
+    set(PS2_MOUSE_DATA_PIN 1)
     set(I2S_DATA_PIN 9)
     set(I2S_CLK_PIN 10)
 endif()
@@ -247,6 +251,8 @@ target_compile_definitions(frank-fodder PRIVATE
     PICO_AUDIO_I2S_CLOCK_PIN_BASE=${I2S_CLK_PIN}
     PS2_CLK_PIN=${PS2_CLK_PIN}
     PS2_DATA_PIN=${PS2_DATA_PIN}
+    PS2_MOUSE_CLK=${PS2_MOUSE_CLK_PIN}
+    PS2_MOUSE_DATA=${PS2_MOUSE_DATA_PIN}
     OPENFODDER_RP2350=1
     OPENFODDER_NO_MIXER=1
     PICO_ON_DEVICE=1

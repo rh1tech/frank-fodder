@@ -23,6 +23,8 @@ extern "C" {
 #include "pico/stdio.h"
 #include "board_config.h"
 #include "HDMI.h"
+#include "ps2.h"
+#include "ps2kbd_wrapper.h"
 extern stdio_driver_t stdio_usb;
 }
 
@@ -87,6 +89,10 @@ extern "C" void fodder_rp2350_main(void) {
     params->mDefaultGame        = eGame::CF1;
     params->mDisableIntroVideo  = true;
     params->mDisableSound       = false;
+
+    // PS/2 was initialised in main() before SD mount and any other
+    // peripheral activity, matching the murmsnes init order. See
+    // src/RP2350/main.c.
 
     rp2350_audio_init();
     printf("[fodder] Audio initialised\n"); sleep_ms(50);

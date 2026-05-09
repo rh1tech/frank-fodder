@@ -93,6 +93,16 @@ static inline uint get_psram_pin(void) {
 #define PS2_DATA_PIN 1
 #endif
 
+/* M1 has a second PS/2 connector for the mouse on its own pin pair so
+ * the mouse and keyboard can run on independent PIOs without sharing
+ * pins with anything else. Matches murmsnes M1 layout. */
+#ifndef PS2_MOUSE_CLK
+#define PS2_MOUSE_CLK  17
+#endif
+#ifndef PS2_MOUSE_DATA
+#define PS2_MOUSE_DATA 18
+#endif
+
 #ifndef PICO_AUDIO_I2S_DATA_PIN
 #define PICO_AUDIO_I2S_DATA_PIN       26
 #endif
@@ -123,6 +133,15 @@ static inline uint get_psram_pin(void) {
 #define PS2_DATA_PIN 3
 #endif
 
+/* M2 has a second PS/2 connector for the mouse on GPIO0/1 so the mouse
+ * and keyboard each get their own PIO and pin pair. Matches murmsnes M2. */
+#ifndef PS2_MOUSE_CLK
+#define PS2_MOUSE_CLK  0
+#endif
+#ifndef PS2_MOUSE_DATA
+#define PS2_MOUSE_DATA 1
+#endif
+
 #ifndef PICO_AUDIO_I2S_DATA_PIN
 #define PICO_AUDIO_I2S_DATA_PIN       9
 #endif
@@ -135,13 +154,6 @@ static inline uint get_psram_pin(void) {
 /* Aliases expected by ps2kbd_wrapper.c */
 #ifndef PS2_PIN_CLK
 #define PS2_PIN_CLK    PS2_CLK_PIN
-#endif
-/* PS2_MOUSE_CLK: mouse clock pin is kbd clk + 2 (M2 board: kbd=2, mouse=4 unused; use DATA pin+1 convention)
- * The M2 board has a single PS/2 connector — mouse & keyboard share CLK at pin 2, DATA at pin 3.
- * Set PS2_MOUSE_CLK to a dummy value; ps2_init ignores it when mouse not used via separate CLK.
- * Use PS2_CLK_PIN+2 as the mouse CLK GPIO (unused on M2, but must be a valid GPIO). */
-#ifndef PS2_MOUSE_CLK
-#define PS2_MOUSE_CLK  (PS2_CLK_PIN + 2)
 #endif
 
 #endif /* BOARD_CONFIG_H */

@@ -110,6 +110,11 @@ cWindow_RP2350::~cWindow_RP2350() {
 bool cWindow_RP2350::InitWindow(const std::string& pWindowTitle) {
     (void)pWindowTitle;
 
+    // PS/2 was initialised in fodder_rp2350_main BEFORE audio + HDMI
+    // came online — the mouse bit-bang protocol is sensitive to
+    // simultaneous PIO activity on the same instance, so the order
+    // matters and is enforced there.
+
     // Initialize HDMI output. The driver owns a single static SRAM
     // framebuffer; we get its address via graphics_get_buffer().
     graphics_init(g_out_HDMI);
@@ -117,10 +122,6 @@ bool cWindow_RP2350::InitWindow(const std::string& pWindowTitle) {
     uint8_t* fb = graphics_get_buffer();
     if (fb) memset(fb, 0, HDMI_W * HDMI_H);
     printf("HDMI framebuffer: %p (SRAM, single buffer)\n", (void*)fb);
-
-    // Initialize PS/2 keyboard + mouse via unified driver
-    // ps2kbd_init() internally calls ps2_init() and ps2_mouse_init_device()
-    ps2kbd_init();
 
     printf("Window initialized: HDMI %dx%d, PS/2 keyboard + mouse\n", HDMI_W, HDMI_H);
     return true;

@@ -9,12 +9,14 @@
 #include "hardware/structs/qmi.h"
 #include "hardware/watchdog.h"
 #include "pico/multicore.h"
+#include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
 
 #include "psram_init.h"
 #include "board_config.h"
+#include "hardware/pio.h"
 #include "ff.h"
 
 extern uint8_t __psram_data_start__;
@@ -221,7 +223,15 @@ static void check_crash_info(void) {
 }
 
 int main(void) {
-    /* --- USB + boot banner --- */
+    /* Stay at the boot clock (~150 MHz) until PS/2 mouse is initialised.
+     * The PS/2 host-to-device bit-bang protocol is timing-sensitive: at
+     * 504 MHz our gpio_get poll loops outrun the device's CLK pulse
+     * cadence and the mouse aborts the byte transmission. Doing init
+     * at the slower boot clock matches what murmsnes effectively does
+     * (its USB-wait loop runs at boot clock too). After the mouse is
+     * in streaming mode the host only RECEIVES via PIO RX, which has
+     * its own clkdiv and is unaffected by the CPU clock. */
+
     stdio_init_all();
     setvbuf(stdout, NULL, _IONBF, 0);
     printf("\n======== BOOT #%u ========\n", (unsigned)boot_count);
@@ -236,8 +246,34 @@ int main(void) {
         printf(".");
     }
     printf("\n");
+    printf("Boot clock: %lu Hz (PS/2 init runs here)\n",
+           clock_get_hz(clk_sys));
 
-    /* 1. Voltage + clock — set clock BEFORE touching PSRAM (frank-msx pattern) */
+    /* PS/2 keyboard + mouse init AT BOOT CLOCK.
+     *
+     * The PS/2 host-to-device protocol is bit-banged in software with
+     * tight gpio_get loops polling for the device's CLK pulses. At
+     * 504 MHz those loops execute fast enough that they outrun the
+     * device's clock cadence, our gpio_get window slips past the
+     * pulse, the device samples DATA at the wrong moment and aborts
+     * the byte transmission.
+     *
+     * Doing the handshake at the slow boot clock (~150 MHz) gives the
+     * loops natural slack so the protocol completes cleanly. After the
+     * mouse is in streaming mode the host only RECEIVES bytes via the
+     * PIO RX state machine, which has its own clkdiv calculated from
+     * clk_sys at PIO init time — so any later overclock is fine. */
+    {
+        extern void ps2kbd_init(void);
+        extern bool ps2_mouse_is_initialized(void);
+        printf("Initializing PS/2 keyboard + mouse...\n");
+        ps2kbd_init();
+        printf("PS/2 mouse: %s\n",
+               ps2_mouse_is_initialized() ? "ONLINE" : "NOT DETECTED");
+    }
+
+    /* 1. NOW overclock voltage + clock to the target speed. PS/2 mouse
+     *    is already initialised and in streaming mode. */
 #if CPU_CLOCK_MHZ > 252
     vreg_disable_voltage_limit();
     vreg_set_voltage(CPU_VOLTAGE);
@@ -251,6 +287,17 @@ int main(void) {
         set_sys_clock_khz(252 * 1000, true);
     }
     printf("System clock: %lu Hz\n", clock_get_hz(clk_sys));
+
+    /* PIO RX clkdiv was calculated from the boot clock during ps2kbd_init.
+     * After overclocking, recalculate so PS/2 receive timing remains
+     * correct — without this, the PIO samples bytes too fast at 504 MHz
+     * and we get frame errors. */
+    {
+        extern void ps2_mouse_recompute_pio_clkdiv(void);
+        extern void ps2_kbd_recompute_pio_clkdiv(void);
+        ps2_mouse_recompute_pio_clkdiv();
+        ps2_kbd_recompute_pio_clkdiv();
+    }
 
     /* 2. PSRAM — single init at the final clock speed (no preinit, no retime) */
     uint psram_pin = get_psram_pin();
@@ -270,7 +317,6 @@ int main(void) {
     check_crash_info();
 
     printf("=== frank-fodder (Cannon Fodder) RP2350 ===\n");
-    printf("System Clock: %lu Hz\n", clock_get_hz(clk_sys));
 
     /* Mount SD card */
     static FATFS fs;
