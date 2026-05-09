@@ -253,16 +253,17 @@ static void queue_event(int pressed, unsigned char key) {
 }
 
 void ps2kbd_init(void) {
-    // Topology matches murmsnes (proven working at 504 MHz):
-    //   pio0 = HDMI (claimed later via PIO_VIDEO override; gpio_base=16)
-    //   pio1 = audio (claimed later) + PS/2 mouse
+    // Topology:
+    //   pio0 = audio (claimed later) + PS/2 mouse
+    //   pio1 = HDMI (PIO_VIDEO; gpio_base=16, uses 2 SMs + ~30 instr)
     //   pio2 = PS/2 keyboard (alone)
     //
-    // Note: frank-fodder's HDMI driver uses pio1 by default, which
-    // conflicts with mouse-on-pio1. We intentionally claim pio1 SM
-    // for the mouse first; HDMI will pick the next available SM on
-    // pio1 (or fall back to pio0 if PIO_VIDEO is overridden).
-    ps2_mouse_pio_init(pio1, PS2_MOUSE_CLK);
+    // Mouse must NOT share pio1 with HDMI: they would compete for
+    // pio1's instruction memory and IRQ register, and the high-rate
+    // HDMI scanline DMA + PIO traffic causes the display to lose
+    // sync whenever the mouse PIO IRQ fires (which it does on every
+    // received byte during cursor movement).
+    ps2_mouse_pio_init(pio0, PS2_MOUSE_CLK);
     ps2_kbd_pio_init(pio2, PS2_PIN_CLK);
 
     // Initialize mouse device
