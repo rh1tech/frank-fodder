@@ -654,9 +654,17 @@ sImage cGraphics_Amiga::DecodeIFF(const std::string& pFilename) {
 				d0 = (int16)d0;
 				Final += d0;
 
-				Result.mPalette[i].mRed = ((Final >> 8) & 0xF) << 2;
-				Result.mPalette[i].mGreen = ((Final >> 4) & 0xF) << 2;
-				Result.mPalette[i].mBlue = ((Final >> 0) & 0xF) << 2;
+				// 4-bit channel → 8-bit via bit replication, matching
+				// DecodePalette and LoadPalette_Amiga so the rest of
+				// the pipeline sees a single bit depth.
+				{
+					uint8_t r4 = (Final >> 8) & 0xF;
+					uint8_t g4 = (Final >> 4) & 0xF;
+					uint8_t b4 = (Final >> 0) & 0xF;
+					Result.mPalette[i].mRed   = (r4 << 4) | r4;
+					Result.mPalette[i].mGreen = (g4 << 4) | g4;
+					Result.mPalette[i].mBlue  = (b4 << 4) | b4;
+				}
 
 				FileSize -= 3;
 

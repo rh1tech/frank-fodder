@@ -569,11 +569,11 @@ void cFodder::Video_Sleep(cSurface *pSurface, const bool pShrink, const bool pVs
             {
                 Video_SurfaceRender(false, true, pSurface, false);
             }
-            // Restore on RP2350: replaced by per-callsite restoration where
-            // it actually matters. Calling it every frame is a 128 KB
-            // PSRAM-to-SRAM memcpy that's about 5 ms — and on the menu the
-            // overlays are recomputed from scratch every Interrupt_Redraw
-            // anyway, so there's nothing to "restore" against.
+            // Restore on RP2350 is opt-in per screen via Recruit/Briefing
+            // interrupt callbacks. A blanket Restore here regresses the
+            // campaign-select background (its Save() snapshot includes the
+            // menu chrome but its draw loop assumes the background isn't
+            // wiped between frames).
 #ifndef OPENFODDER_RP2350
             mSurface->Restore();
 #endif

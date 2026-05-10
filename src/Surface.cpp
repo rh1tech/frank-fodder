@@ -162,7 +162,7 @@ void cSurface::paletteSet( cPalette* pPalette, uint32 pColorID, uint32 pColors, 
 bool cSurface::palette_FadeTowardNew() {
 	mPaletteAdjusting = false;
 
-	// Loop each color 
+	// Loop each color
 	for(size_t cx = 0; cx < g_MaxColors; ++cx ) {
 
 		// Each component of the current color
@@ -170,7 +170,7 @@ bool cSurface::palette_FadeTowardNew() {
 
 			int8 al = mPaletteNew[cx].getPos(i);
 			int8 bl = mPalette[cx].getPos(i);
-			
+
 			// Difference between current and target
 			al -= bl;
 
@@ -226,9 +226,10 @@ void cSurface::surfaceSetToPaletteNew() {
  */
 inline void cSurface::paletteSDLColorSet( size_t id, cPalette *pPalette ) {
 #ifndef OPENFODDER_RP2350
-	// Get the palette color for the provided RGB values
+	// All palette decoders now emit 8-bit channel values directly, so
+	// pass them through to SDL without further scaling.
 	const SDL_PixelFormatDetails* format = SDL_GetPixelFormatDetails(mSDLSurface->format);
-	mPaletteSDL[id] = SDL_MapRGB(format, nullptr, pPalette->mRed << 2, pPalette->mGreen << 2, pPalette->mBlue << 2);
+	mPaletteSDL[id] = SDL_MapRGB(format, nullptr, pPalette->mRed, pPalette->mGreen, pPalette->mBlue);
 #else
     // On RP2350 the palette is read directly from mPalette by Window_RP2350::RenderAt()
     // mPaletteSDL is unused but keep it zero to avoid stale data

@@ -204,7 +204,7 @@ void cResourceMan::findVersions() {
 					mReleasePath.insert(mReleasePath.end(), std::make_pair(&KnownVersion, base));
 				}
 				else {
-					// 
+					//
 				}
 			}
 		}

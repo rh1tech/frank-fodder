@@ -1313,6 +1313,13 @@ bool cFodder::Recruit_Loop()
     mSurfaceRecruit->copyFrom(mSurface);
     mInterruptCallback = [this]()
     {
+#ifdef OPENFODDER_RP2350
+        // Reset to the saved background each frame so the cursor and
+        // animated overlays don't smear. Desktop builds get this from
+        // Video_Sleep() but RP2350 skips the per-frame Restore there.
+        mSurface->Restore();
+#endif
+
         int16 DataC = PLATFORM_BASED(0xB6, 0xBE);
         GUI_Draw_Frame_8(0x22, mRecruit_Truck_Frame, 0x31, DataC);
 
