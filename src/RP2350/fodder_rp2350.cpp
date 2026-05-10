@@ -81,7 +81,10 @@ extern "C" void fodder_rp2350_main(void) {
     printf("[fodder] Game objects ready\n"); sleep_ms(50);
 
     auto params = std::make_shared<sFodderParameters>();
-    params->mSkipIntro          = true;
+    // Run the full retail intro (title scroll + music + Legion message)
+    // before reaching campaign-select. mDisableIntroVideo is still true
+    // since we don't have the FFmpeg path on RP2350.
+    params->mSkipIntro          = false;
     params->mMouseLocked        = true;
     params->mMouseSpeed         = 1.0f;
     params->mWindowMode         = false;

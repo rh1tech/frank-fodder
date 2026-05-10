@@ -251,10 +251,12 @@ void cSound_Amiga::Sound_Play( int16 pTileset, int16 pSoundEffect, int16 pVolume
 
 	// Build the new stream OUTSIDE the critical section (allocations and
 	// memcpy of ~50KB are too slow to hold IRQs off for).
+	// Sample rate must match the I2S DMA rate (22050 Hz on RP2350) or
+	// audio plays back at the wrong tempo.
 	Audio::AudioStream* Sfx = Audio::makeRjp1Stream(
 		mSound_Sfx.mCurrentMusicSongData,
 		mSound_Sfx.mCurrentMusicInstrumentData,
-		-pSoundEffect);
+		-pSoundEffect, 22050, true);
 	if (!Sfx)
 		return;
 	Sfx->mVolume = pVolume;
@@ -288,14 +290,30 @@ void cSound_Amiga::Sound_Play( int16 pTileset, int16 pSoundEffect, int16 pVolume
 
 void cSound_Amiga::Music_Play( int16 pTrack, int16 pSong) {
 
+#ifdef OPENFODDER_RP2350
+	printf("[music] req track=%d song=%d (current track=%d song=%d)\n",
+		(int)pTrack, (int)pSong, (int)mPlayingTrack, (int)mPlayingSong);
+#endif
+
 	if (mPlayingTrack == pTrack && mPlayingSong == pSong)
 		return;
 
 	int16 Number = Track_Load( &mSound_Music, pTrack, pSong);
 
 #ifdef OPENFODDER_RP2350
+	printf("[music] resolved Number=%d sng=%p (size=%d) ins=%p (size=%d)\n",
+		(int)Number,
+		(void*)mSound_Music.mCurrentMusicSongData.get(),
+		(int)(mSound_Music.mCurrentMusicSongData ? mSound_Music.mCurrentMusicSongData->size() : 0),
+		(void*)mSound_Music.mCurrentMusicInstrumentData.get(),
+		(int)(mSound_Music.mCurrentMusicInstrumentData ? mSound_Music.mCurrentMusicInstrumentData->size() : 0));
+#endif
+
+#ifdef OPENFODDER_RP2350
 	// Build the new stream first (allocations outside the critical
 	// section), then atomically swap it in and delete the old one.
+	// Sample rate must match the I2S DMA rate (22050 Hz on RP2350) or
+	// the music plays back at the wrong tempo.
 	Audio::Rjp1* fresh = nullptr;
 	if (mSound_Music.mCurrentMusicSongData && mSound_Music.mCurrentMusicInstrumentData
 	    && mSound_Music.mCurrentMusicSongData->size()
@@ -303,7 +321,7 @@ void cSound_Amiga::Music_Play( int16 pTrack, int16 pSong) {
 		fresh = Audio::makeRjp1Stream(
 			mSound_Music.mCurrentMusicSongData,
 			mSound_Music.mCurrentMusicInstrumentData,
-			Number);
+			Number, 22050, true);
 	}
 
 	Audio::Rjp1* old = nullptr;

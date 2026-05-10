@@ -662,6 +662,10 @@ void HOT_FUNC cFodder::Interrupt_Redraw()
         mVideo_Ticked = true;
     }
 #ifdef OPENFODDER_RP2350
+    // Per-second [ir] timing dump kept compiled out by default. Define
+    // OPENFODDER_RP2350_PROFILE_IR to re-enable when investigating frame
+    // budget regressions.
+#ifdef OPENFODDER_RP2350_PROFILE_IR
     if (++n >= 60) {
         printf("[ir] phase=%lu cb=%lu map=%lu spr=%lu side=%lu cur=%lu (us/60)\n",
                (unsigned long)a_phase, (unsigned long)a_cb,
@@ -670,6 +674,10 @@ void HOT_FUNC cFodder::Interrupt_Redraw()
         a_phase = a_cb = a_map = a_spr = a_side = a_cur = 0;
         n = 0;
     }
+#else
+    (void)n; (void)a_phase; (void)a_cb;
+    (void)a_map; (void)a_spr; (void)a_side; (void)a_cur;
+#endif
 #endif
 }
 

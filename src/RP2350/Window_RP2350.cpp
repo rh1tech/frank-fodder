@@ -258,8 +258,9 @@ void cWindow_RP2350::RenderAt(cSurface* pImage) {
     const uint8_t* src = pImage->GetSurfaceBuffer();
     if (!src) return;
 
-    // FPS counter: published once a second, drawn on-screen as a 0..60-pixel
-    // wide bar at the top so the capture card sees it without needing serial.
+    // FPS counter: kept off the serial log by default. Define
+    // OPENFODDER_RP2350_PROFILE_FPS to re-enable.
+#ifdef OPENFODDER_RP2350_PROFILE_FPS
     static uint32_t fps_count = 0;
     static uint32_t fps_last_us = 0;
     static uint32_t fps_value = 0;
@@ -272,6 +273,7 @@ void cWindow_RP2350::RenderAt(cSurface* pImage) {
         fps_count = 0;
         fps_last_us = now_us;
     }
+#endif
 
     // Update HDMI palette from surface palette, but only entries that
     // actually changed. All palette decoders (DecodePalette /
@@ -365,7 +367,6 @@ void cWindow_RP2350::RenderAt(cSurface* pImage) {
         }
     }
 
-    (void)fps_value;
 }
 
 void cWindow_RP2350::RenderShrunk(cSurface* pImage) {
