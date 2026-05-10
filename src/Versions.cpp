@@ -280,9 +280,9 @@ bool sGameVersion::CanUseAmigaSound() const {
 
 std::shared_ptr<cSound> sGameVersion::GetSound() const {
 
-#ifdef OPENFODDER_NO_MIXER
-	return std::make_shared<cSound_Null>();
-#endif
+	// NO_MIXER disables SDL_mixer-dependent backends (PC sound). The Amiga
+	// backend uses Paula/RJP1 synthesis with its own audio output bridge
+	// (I2S DMA on RP2350) and stays available.
 
 	// Check for JON.INS in the game data folder, this allows replacing PC audio with Amiga for both CF1 and CF2
 	if (CanUseAmigaSound())

@@ -71,7 +71,7 @@ void SDLCALL cSound_AudioCallback(void *userdata, SDL_AudioStream *stream, int a
 
 cSound_Amiga::cSound_Amiga() {
 #ifdef OPENFODDER_RP2350
-	mutex_init(&mLock);
+	critical_section_init(&mLock);
 #else
 	mAudioStream = nullptr;
 	mLock = SDL_CreateMutex();
@@ -105,34 +105,35 @@ cSound_Amiga::~cSound_Amiga() {
 
 void cSound_Amiga::audioBufferFill( short *pBuffer, int pBufferSize ) {
 	memset(pBuffer, 0, pBufferSize);
-	
+
 #ifdef OPENFODDER_RP2350
-	mutex_enter_blocking(&mLock);
+	// Snapshot pointers under the critical section and process them
+	// outside it. readBuffer() does mixing work that takes longer than
+	// is safe to hold a critical_section (which disables interrupts on
+	// this core), and the IRQ runs from this same core so we cannot use
+	// a blocking mutex either.
+	Audio::Rjp1* music = nullptr;
+	Audio::AudioStream* sfx[8] = {0};
+	size_t sfxCount = 0;
+	critical_section_enter_blocking(&mLock);
+	music = mCurrentMusic;
+	sfxCount = mCurrentSfx.size();
+	if (sfxCount > 8) sfxCount = 8;
+	for (size_t i = 0; i < sfxCount; i++)
+		sfx[i] = mCurrentSfx[i];
+	critical_section_exit(&mLock);
 
-	if (mCurrentMusic && !mCurrentMusic->endOfData())
-		mCurrentMusic->readBuffer( pBuffer, pBufferSize / 2 );
+	if (music && !music->endOfData())
+		music->readBuffer(pBuffer, pBufferSize / 2);
 
-	if (mCurrentSfx.size()) {
-		for ( auto SfxIT : mCurrentSfx) {
-			if (!SfxIT)
-				continue;
-
-			if (!SfxIT->endOfStream())
-				SfxIT->readBuffer( pBuffer, pBufferSize / 2 );
-		}
-
-		for ( auto SfxIT = mCurrentSfx.begin(); SfxIT != mCurrentSfx.end();) {
-
-			if ((*SfxIT) && (*SfxIT)->endOfStream()) {
-				delete (*SfxIT);
-
-				*SfxIT = 0;
-			}
-
-			++SfxIT;
-		}
+	for (size_t i = 0; i < sfxCount; i++) {
+		if (sfx[i] && !sfx[i]->endOfStream())
+			sfx[i]->readBuffer(pBuffer, pBufferSize / 2);
 	}
-	mutex_exit(&mLock);
+
+	// Note: finished SFX slots are reaped lazily by Sound_Play when it
+	// replaces a slot. We don't delete from the IRQ path because free()
+	// on dlmalloc can take long enough to cause audio glitches.
 #else
 	if (mLock) {
 		SDL_LockMutex(mLock);
@@ -204,7 +205,7 @@ int16 cSound_Amiga::Track_Load( sSound* pSound, int16 pTrack, int16 pSong = -1) 
 	int16 Number = 0;
     const sSoundData *Tracks = CANNON_BASED(Tracks1, Tracks2);
     const sSoundData *Track = 0;
-	
+
 	// Intro
 	if (pTrack >= 16 && pTrack <= 20) {
 		Track = &Tracks[1];
@@ -220,7 +221,7 @@ int16 cSound_Amiga::Track_Load( sSound* pSound, int16 pTrack, int16 pSong = -1) 
 		Number = 2;
 	}
 
-	// Jon 
+	// Jon
 	if (pTrack < 16) {
 		Track = &Tracks[0];
 		Number = pTrack;
@@ -245,10 +246,30 @@ void cSound_Amiga::Sound_Play( int16 pTileset, int16 pSoundEffect, int16 pVolume
 	Track_Load( &mSound_Sfx, pTileset + 0x32 );
 
 #ifdef OPENFODDER_RP2350
-	mutex_enter_blocking(&mLock);
+	if (!mSound_Sfx.mCurrentMusicSongData || !mSound_Sfx.mCurrentMusicInstrumentData)
+		return;
+
+	// Build the new stream OUTSIDE the critical section (allocations and
+	// memcpy of ~50KB are too slow to hold IRQs off for).
+	Audio::AudioStream* Sfx = Audio::makeRjp1Stream(
+		mSound_Sfx.mCurrentMusicSongData,
+		mSound_Sfx.mCurrentMusicInstrumentData,
+		-pSoundEffect);
+	if (!Sfx)
+		return;
+	Sfx->mVolume = pVolume;
+
+	// Swap into the slot under the critical section, take ownership of
+	// the previous slot's stream (if any), then delete it after release.
+	Audio::AudioStream* old = nullptr;
+	critical_section_enter_blocking(&mLock);
+	old = mCurrentSfx[pIndex];
+	mCurrentSfx[pIndex] = Sfx;
+	critical_section_exit(&mLock);
+
+	delete old;
 #else
 	if (mLock) SDL_LockMutex(mLock);
-#endif
 	if (mSound_Sfx.mCurrentMusicSongData && mSound_Sfx.mCurrentMusicInstrumentData) {
 		Audio::AudioStream* Sfx = Audio::makeRjp1Stream( mSound_Sfx.mCurrentMusicSongData, mSound_Sfx.mCurrentMusicInstrumentData, -pSoundEffect );
 		if (Sfx) {
@@ -260,21 +281,42 @@ void cSound_Amiga::Sound_Play( int16 pTileset, int16 pSoundEffect, int16 pVolume
 			mCurrentSfx[pIndex] = Sfx;
 		}
 	}
-#ifdef OPENFODDER_RP2350
-	mutex_exit(&mLock);
-#else
 	if (mLock) SDL_UnlockMutex(mLock);
 	if (mAudioStream) SDL_ResumeAudioStreamDevice(mAudioStream);
 #endif
 }
 
 void cSound_Amiga::Music_Play( int16 pTrack, int16 pSong) {
-	
+
 	if (mPlayingTrack == pTrack && mPlayingSong == pSong)
 		return;
 
 	int16 Number = Track_Load( &mSound_Music, pTrack, pSong);
-		
+
+#ifdef OPENFODDER_RP2350
+	// Build the new stream first (allocations outside the critical
+	// section), then atomically swap it in and delete the old one.
+	Audio::Rjp1* fresh = nullptr;
+	if (mSound_Music.mCurrentMusicSongData && mSound_Music.mCurrentMusicInstrumentData
+	    && mSound_Music.mCurrentMusicSongData->size()
+	    && mSound_Music.mCurrentMusicInstrumentData->size()) {
+		fresh = Audio::makeRjp1Stream(
+			mSound_Music.mCurrentMusicSongData,
+			mSound_Music.mCurrentMusicInstrumentData,
+			Number);
+	}
+
+	Audio::Rjp1* old = nullptr;
+	critical_section_enter_blocking(&mLock);
+	old = mCurrentMusic;
+	mCurrentMusic = fresh;
+	critical_section_exit(&mLock);
+
+	delete old;
+
+	mPlayingTrack = pTrack;
+	mPlayingSong = pSong;
+#else
 	Music_Stop();
 	mPlayingTrack = pTrack;
 	mPlayingSong = pSong;
@@ -284,7 +326,6 @@ void cSound_Amiga::Music_Play( int16 pTrack, int16 pSong) {
             mCurrentMusic = Audio::makeRjp1Stream(mSound_Music.mCurrentMusicSongData, mSound_Music.mCurrentMusicInstrumentData, Number);
     }
 
-#ifndef OPENFODDER_RP2350
 	if (mAudioStream) SDL_ResumeAudioStreamDevice(mAudioStream);
 #endif
 }
@@ -294,10 +335,14 @@ void cSound_Amiga::Music_Stop() {
 	mPlayingSong = -1;
 
 #ifdef OPENFODDER_RP2350
-	mutex_enter_blocking(&mLock);
-	delete mCurrentMusic;
+	// Detach pointer under critical section, then delete outside.
+	Audio::Rjp1* old = nullptr;
+	critical_section_enter_blocking(&mLock);
+	old = mCurrentMusic;
 	mCurrentMusic = 0;
-	mutex_exit(&mLock);
+	critical_section_exit(&mLock);
+
+	delete old;
 #else
 	if (mLock) {
 		SDL_LockMutex(mLock);
@@ -335,12 +380,20 @@ int16 cSound_Amiga::Music_GetVolume(int16 pChannel) {
 
 void cSound_Amiga::Sound_Stop() {
 #ifdef OPENFODDER_RP2350
-	mutex_enter_blocking(&mLock);
-	for (auto& SfxIT : mCurrentSfx) {
-		delete SfxIT;
-		SfxIT = 0;
+	// Detach pointers under critical section, delete outside.
+	Audio::AudioStream* old[8] = {0};
+	size_t n = mCurrentSfx.size();
+	if (n > 8) n = 8;
+
+	critical_section_enter_blocking(&mLock);
+	for (size_t i = 0; i < n; i++) {
+		old[i] = mCurrentSfx[i];
+		mCurrentSfx[i] = 0;
 	}
-	mutex_exit(&mLock);
+	critical_section_exit(&mLock);
+
+	for (size_t i = 0; i < n; i++)
+		delete old[i];
 #else
 	if (mLock) {
 		SDL_LockMutex(mLock);
