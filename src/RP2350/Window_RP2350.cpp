@@ -402,9 +402,20 @@ void cWindow_RP2350::RenderAt(cSurface* pImage) {
             }
         } else {
             // Short screen: skip kTopSrcSkip-worth of snow above the
-            // OPEN FODDER title bar, then centre what remains in the
-            // 240-row HDMI frame.
-            const int srcAvail = (logH > kTopSrcSkip) ? (logH - kTopSrcSkip) : 0;
+            // OPEN FODDER title bar, then centre the visible content
+            // in the 240-row HDMI frame.
+            //
+            // logH (mScreenSize) understates the actual rendered
+            // extent because GUI_Draw_Frame_8 / Load_And_Draw_Image
+            // render with a +16 row vertical offset
+            // (GUI_Element.cpp:1017, Graphics_Amiga.cpp:414). Logical
+            // Y values up to logH-1 land at surface rows up to
+            // logH+15, so the visible footprint after the kTopSrcSkip
+            // mask is logH rows (logH-kTopSrcSkip visible above the
+            // logical bottom + kTopSrcSkip below it). Without this
+            // fix-up the bottom row of menu buttons (ABOUT/EXIT,
+            // OPTIONS) on the campaign-select got clipped.
+            const int srcAvail = logH;
             int rowsToCopy = (srcAvail < gameH) ? srcAvail : gameH;
             if (rowsToCopy < 0) rowsToCopy = 0;
             const int ySrcStart = kTopSrcSkip;
