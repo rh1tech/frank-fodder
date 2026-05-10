@@ -22,6 +22,10 @@
 
 #include "stdafx.hpp"
 
+#ifdef OPENFODDER_RP2350
+#include "RP2350/Window_RP2350.hpp"
+#endif
+
 void cFodder::Image_FadeIn() {
     mSurface->Save();
     mGraphics->PaletteSet();
@@ -68,6 +72,22 @@ int16 cFodder::ShowImage_ForDuration(const std::string& pFilename, uint16 pDurat
     mGraphics->PaletteSet();
     mSurface->Save();
 
+#ifdef OPENFODDER_RP2350
+    // The cftitle (CANNON FODDER poppy logo) is a 320x257 image drawn
+    // into a 320x260 surface. The default crop letterbox loses either
+    // the FODDER wordmark or the top of CANNON. Opt this one image
+    // into the scale-fit path with the real image height so the FODDER
+    // wordmark at the bottom is preserved.
+    auto* rp = dynamic_cast<cWindow_RP2350*>(mWindow.get());
+    const bool fitImage = (pFilename.find("cftitle") != std::string::npos);
+    // 270 rows chosen empirically: cftitle.raw is 320x257 according to
+    // Graphics_Amiga.cpp:404, but FODDER's wordmark and underline
+    // visibly extend further down on the rendered surface (the +16
+    // draw offset alone doesn't account for it). Sample 270 rows so
+    // FODDER lands in the visible HDMI frame.
+    if (rp) rp->setScaleFitRows(fitImage ? 270 : 0);
+#endif
+
     while (mSurface->isPaletteAdjusting() || DoBreak == false) {
         --pDuration;
 
@@ -98,6 +118,12 @@ int16 cFodder::ShowImage_ForDuration(const std::string& pFilename, uint16 pDurat
 
         Video_Sleep();
     }
+
+#ifdef OPENFODDER_RP2350
+    // Turn scale-fit back off so subsequent screens use the default
+    // crop letterbox.
+    if (rp) rp->setScaleFitRows(0);
+#endif
 
     return mImage_Aborted;
 }

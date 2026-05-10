@@ -26,9 +26,20 @@ class cWindow_RP2350 : public cWindow {
     static uint8_t ps2set2_to_sdl(uint8_t set2);
     static uint8_t ps2set2e0_to_sdl(uint8_t set2);
 
+    // When > 0, RenderAt scales mScaleFitRows source rows vertically
+    // into the 240-row HDMI frame using nearest-neighbour decimation
+    // instead of cropping. 0 disables scaling and the default
+    // letterbox runs. The intro CANNON FODDER logo opts in around its
+    // ShowImage call by passing the actual image height (257 rows).
+    int mScaleFitRows = 0;
+
 public:
     cWindow_RP2350();
     virtual ~cWindow_RP2350();
+
+    // 0 disables; a positive value enables scaling that compresses
+    // the given source-row range into the full 240-row HDMI frame.
+    void setScaleFitRows(int pRows) { mScaleFitRows = pRows; }
 
     bool  InitWindow(const std::string& pWindowTitle) override;
     void  EventCheck() override;

@@ -343,17 +343,17 @@ void cWindow_RP2350::RenderAt(cSurface* pImage) {
         // the 320x240 HDMI buffer, centred horizontally and vertically.
         memset(dst, 0, (size_t)(dstW * dstH));
 
-        // Skip the first kTopSrcSkip rows of the logical screen so the
-        // snow/sprite content above the OPEN FODDER title bar is never
-        // written to the framebuffer (the initial memset(0) leaves them
-        // black). A post-copy memset would race the HDMI scan-out DMA.
+        // Letterbox the logical screen into the 320x240 HDMI buffer.
         //
-        // Logical screen height varies: gameplay is 225 rows, intro
-        // screens 260. After kTopSrcSkip the useful content is 209 / 244
-        // rows. We copy at most gameH (240):
-        //   - 209 < 240: centred with ~15px top + 16px bottom bars
-        //   - 244 > 240: skip the extra 4 rows from the top, fill the
-        //     whole HDMI height, no bars.
+        // Two regimes:
+        //  - Short screens (logH <= 240): centre vertically; skip the
+        //    first kTopSrcSkip rows so the snow/sprite content above
+        //    the OPEN FODDER title bar is never written to HDMI (a
+        //    post-copy memset would race the scan-out DMA).
+        //  - Tall screens (logH > 240, e.g. intros at 260): drop the
+        //    snow mask and crop equally from top and bottom so the
+        //    centred logo art (CANNON FODDER poppy, A VIRGIN
+        //    PUBLICATION) keeps both ends visible.
         const int gameW = 320;
         const int gameH = 240;
         const int kTopSrcSkip = 16;
@@ -367,18 +367,53 @@ void cWindow_RP2350::RenderAt(cSurface* pImage) {
         int xCrop = (srcW - gameW) / 2;        // 16 for 352
         if (xCrop < 0) xCrop = 0;
 
-        const int srcAvail = (logH > kTopSrcSkip) ? (logH - kTopSrcSkip) : 0;
-        int rowsToCopy = (srcAvail < gameH) ? srcAvail : gameH;
-        if (rowsToCopy < 0) rowsToCopy = 0;
-        const int extraTopSkip = srcAvail - rowsToCopy;
-        const int ySrcStart = kTopSrcSkip + extraTopSkip;
-        const int yDstStart = (gameH - rowsToCopy) / 2;
         const int srcAvailW = (logW < (srcW - xCrop)) ? logW : (srcW - xCrop);
         int colsToCopy = (srcAvailW < gameW) ? srcAvailW : gameW;
-        for (int y = 0; y < rowsToCopy; y++) {
-            const uint8_t* srcPtr = src + (y + ySrcStart) * srcW + xCrop;
-            uint8_t* dstPtr = dst + (y + yDstStart) * dstW;
-            memcpy(dstPtr, srcPtr, (size_t)colsToCopy);
+
+        if (mScaleFitRows > 0) {
+            // Caller has opted into scale-fit and supplied the actual
+            // content height (e.g. cftitle.raw is 320x257). Map those
+            // source rows into the full 240-row HDMI frame via
+            // nearest-neighbour decimation.
+            //
+            // Load_And_Draw_Image (Graphics_Amiga.cpp:414-415) draws
+            // images with a +16 row vertical offset, so the actual
+            // content lives in surface rows kTopSrcSkip..kTopSrcSkip+
+            // mScaleFitRows. Skipping kTopSrcSkip aligns the scaled
+            // output with the source content.
+            const int srcRows = mScaleFitRows;
+            for (int dy = 0; dy < gameH; dy++) {
+                int sy = (dy * srcRows) / gameH;
+                if (sy >= srcRows) sy = srcRows - 1;
+                const uint8_t* srcPtr = src + (sy + kTopSrcSkip) * srcW + xCrop;
+                uint8_t* dstPtr = dst + dy * dstW;
+                memcpy(dstPtr, srcPtr, (size_t)colsToCopy);
+            }
+        } else if (logH > gameH) {
+            // Tall screen, default behaviour: keep the bottom intact
+            // by skipping the entire overflow from the top. Loses the
+            // leading whitespace above the upper title.
+            const int overflow = logH - gameH;
+            const int ySrcStart = overflow;
+            for (int y = 0; y < gameH; y++) {
+                const uint8_t* srcPtr = src + (y + ySrcStart) * srcW + xCrop;
+                uint8_t* dstPtr = dst + y * dstW;
+                memcpy(dstPtr, srcPtr, (size_t)colsToCopy);
+            }
+        } else {
+            // Short screen: skip kTopSrcSkip-worth of snow above the
+            // OPEN FODDER title bar, then centre what remains in the
+            // 240-row HDMI frame.
+            const int srcAvail = (logH > kTopSrcSkip) ? (logH - kTopSrcSkip) : 0;
+            int rowsToCopy = (srcAvail < gameH) ? srcAvail : gameH;
+            if (rowsToCopy < 0) rowsToCopy = 0;
+            const int ySrcStart = kTopSrcSkip;
+            const int yDstStart = (gameH - rowsToCopy) / 2;
+            for (int y = 0; y < rowsToCopy; y++) {
+                const uint8_t* srcPtr = src + (y + ySrcStart) * srcW + xCrop;
+                uint8_t* dstPtr = dst + (y + yDstStart) * dstW;
+                memcpy(dstPtr, srcPtr, (size_t)colsToCopy);
+            }
         }
     }
 
