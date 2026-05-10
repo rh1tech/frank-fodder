@@ -44,42 +44,107 @@ volatile bool gStagingReady = false;
 }
 
 // ============================================================
-// PS/2 Set 2 → SDL Scancode (HID usage page 07) translation
+// Duke3D scancode → SDL scancode translation
 // ============================================================
+//
+// The PS/2 keyboard wrapper (drivers/ps2/ps2kbd_wrapper.c) was written
+// for a Duke3D port and translates incoming Set 2 scancodes into
+// Duke3D-style codes (sc_A=0x1E, sc_T=0x14, etc.) before queueing.
+// Frank-fodder uses SDL HID-usage scancodes internally, so we translate
+// the wrapper's Duke3D output back into SDL codes here.
 
-// Set 2 make codes (non-E0) → SDL scancode
-static const uint8_t kPs2Set2ToSdl[256] = {
-//  00     01     02     03     04     05     06     07     08     09     0A     0B     0C     0D     0E     0F
-    0,     0x29,  0,     0x3e,  0x3c,  0x3a,  0x3b,  0x45,  0,     0x43,  0x41,  0x3f,  0x40,  0x2b,  0x35,  0,   // 00
-    0,     0xe2,  0xe1,  0,     0xe0,  0x14,  0x1e,  0,     0,     0,     0x1d,  0x16,  0x04,  0x1a,  0x1b,  0,   // 10
-    0,     0x06,  0x1b,  0x07,  0x08,  0x17,  0x20,  0,     0,     0x10,  0x28,  0x09,  0x18,  0x0f,  0x0c,  0,   // 20  (0x28=F15/rsvd; actually 0x29=grave, see below)
-    0,     0x36,  0x25,  0x0b,  0x0a,  0x1c,  0x19,  0,     0,     0,     0x38,  0x0d,  0x22,  0x11,  0x23,  0,   // 30
-    0,     0x21,  0x24,  0x12,  0x27,  0x26,  0x2d,  0,     0,     0x61,  0x13,  0x2e,  0x33,  0x2a,  0,     0,   // 40
-    0,     0,     0x2f,  0,     0x34,  0x2c,  0,     0,     0xe5,  0,     0x28,  0x30,  0,     0x31,  0,     0,   // 50  (0x55=KP_*, 0x5a=Enter, 0x5b=[, 0x5d=\)
-    0,     0x64,  0,     0x4f,  0x50,  0,     0,     0,     0x62,  0,     0x57,  0x54,  0x85,  0x56,  0x47,  0,   // 60
-    0x39,  0x37,  0x51,  0x4a,  0x4d,  0x52,  0x53,  0x4c,  0,     0x59,  0x4e,  0x4b,  0x46,  0x48,  0,     0,   // 70
-    // 80-FF unused
-};
+static uint8_t kDuke3DToSdl[256];
+static bool kDuke3DToSdlInitialised = false;
 
-// E0-prefixed Set 2 make codes → SDL scancode
-static const uint8_t kPs2Set2E0ToSdl[256] = {
-//  00     01     02     03     04     05     06     07     08     09     0A     0B     0C     0D     0E     0F
-    0,     0,     0,     0,     0,     0,     0,     0,     0,     0,     0,     0,     0,     0,     0,     0,   // 00
-    0,     0xe6,  0,     0,     0xe4,  0,     0,     0,     0,     0,     0,     0,     0,     0,     0,     0,   // 10
-    0,     0,     0,     0,     0,     0,     0,     0,     0,     0,     0,     0,     0x58,  0,     0,     0,   // 20  (0x2c=KP_/)
-    0,     0,     0,     0,     0,     0,     0,     0,     0,     0,     0,     0,     0,     0,     0,     0,   // 30
-    0,     0,     0,     0,     0,     0,     0,     0,     0,     0,     0x54,  0,     0,     0,     0,     0,   // 40  (0x4a=KP_/)
-    0,     0,     0,     0,     0,     0,     0,     0,     0,     0,     0x58,  0,     0,     0,     0,     0,   // 50  (0x5a=KP_Enter)
-    0,     0,     0,     0,     0,     0,     0,     0,     0,     0x4f,  0,     0x50,  0x4a,  0,     0,     0,   // 60  (0x69=End,0x6b=Left,0x6c=Home)
-    0x52,  0x51,  0x4d,  0,     0x4b,  0x53,  0x49,  0x4e,  0,     0,     0x48,  0,     0,     0,     0,     0,   // 70  (0x70=Ins,0x71=Del,0x72=Down,0x74=Right,0x75=Up,0x7a=PgDn,0x7d=PgUp)
-};
-
-uint8_t cWindow_RP2350::ps2set2_to_sdl(uint8_t set2) {
-    return kPs2Set2ToSdl[set2];
-}
-
-uint8_t cWindow_RP2350::ps2set2e0_to_sdl(uint8_t set2) {
-    return kPs2Set2E0ToSdl[set2];
+static void duke3d_to_sdl_init() {
+    if (kDuke3DToSdlInitialised) return;
+    memset(kDuke3DToSdl, 0, sizeof(kDuke3DToSdl));
+    kDuke3DToSdl[0x01] = 0x29; // Escape
+    kDuke3DToSdl[0x02] = 0x1e; // 1
+    kDuke3DToSdl[0x03] = 0x1f; // 2
+    kDuke3DToSdl[0x04] = 0x20; // 3
+    kDuke3DToSdl[0x05] = 0x21; // 4
+    kDuke3DToSdl[0x06] = 0x22; // 5
+    kDuke3DToSdl[0x07] = 0x23; // 6
+    kDuke3DToSdl[0x08] = 0x24; // 7
+    kDuke3DToSdl[0x09] = 0x25; // 8
+    kDuke3DToSdl[0x0a] = 0x26; // 9
+    kDuke3DToSdl[0x0b] = 0x27; // 0
+    kDuke3DToSdl[0x0c] = 0x2d; // -
+    kDuke3DToSdl[0x0d] = 0x2e; // =
+    kDuke3DToSdl[0x0e] = 0x2a; // Backspace
+    kDuke3DToSdl[0x0f] = 0x2b; // Tab
+    kDuke3DToSdl[0x10] = 0x14; // Q
+    kDuke3DToSdl[0x11] = 0x1a; // W
+    kDuke3DToSdl[0x12] = 0x08; // E
+    kDuke3DToSdl[0x13] = 0x15; // R
+    kDuke3DToSdl[0x14] = 0x17; // T
+    kDuke3DToSdl[0x15] = 0x1c; // Y
+    kDuke3DToSdl[0x16] = 0x18; // U
+    kDuke3DToSdl[0x17] = 0x0c; // I
+    kDuke3DToSdl[0x18] = 0x12; // O
+    kDuke3DToSdl[0x19] = 0x13; // P
+    kDuke3DToSdl[0x1a] = 0x2f; // [
+    kDuke3DToSdl[0x1b] = 0x30; // ]
+    kDuke3DToSdl[0x1c] = 0x28; // Return
+    kDuke3DToSdl[0x1d] = 0xe0; // LCtrl
+    kDuke3DToSdl[0x1e] = 0x04; // A
+    kDuke3DToSdl[0x1f] = 0x16; // S
+    kDuke3DToSdl[0x20] = 0x07; // D
+    kDuke3DToSdl[0x21] = 0x09; // F
+    kDuke3DToSdl[0x22] = 0x0a; // G
+    kDuke3DToSdl[0x23] = 0x0b; // H
+    kDuke3DToSdl[0x24] = 0x0d; // J
+    kDuke3DToSdl[0x25] = 0x0e; // K
+    kDuke3DToSdl[0x26] = 0x0f; // L
+    kDuke3DToSdl[0x27] = 0x33; // ;
+    kDuke3DToSdl[0x28] = 0x34; // '
+    kDuke3DToSdl[0x29] = 0x35; // `
+    kDuke3DToSdl[0x2a] = 0xe1; // LShift
+    kDuke3DToSdl[0x2b] = 0x31; // backslash
+    kDuke3DToSdl[0x2c] = 0x1d; // Z
+    kDuke3DToSdl[0x2d] = 0x1b; // X
+    kDuke3DToSdl[0x2e] = 0x06; // C
+    kDuke3DToSdl[0x2f] = 0x19; // V
+    kDuke3DToSdl[0x30] = 0x05; // B
+    kDuke3DToSdl[0x31] = 0x11; // N
+    kDuke3DToSdl[0x32] = 0x10; // M
+    kDuke3DToSdl[0x33] = 0x36; // ,
+    kDuke3DToSdl[0x34] = 0x37; // .
+    kDuke3DToSdl[0x35] = 0x38; // /
+    kDuke3DToSdl[0x36] = 0xe5; // RShift
+    kDuke3DToSdl[0x37] = 0x55; // KP *
+    kDuke3DToSdl[0x38] = 0xe2; // LAlt
+    kDuke3DToSdl[0x39] = 0x2c; // Space
+    kDuke3DToSdl[0x3a] = 0x39; // CapsLock
+    kDuke3DToSdl[0x3b] = 0x3a; // F1
+    kDuke3DToSdl[0x3c] = 0x3b; // F2
+    kDuke3DToSdl[0x3d] = 0x3c; // F3
+    kDuke3DToSdl[0x3e] = 0x3d; // F4
+    kDuke3DToSdl[0x3f] = 0x3e; // F5
+    kDuke3DToSdl[0x40] = 0x3f; // F6
+    kDuke3DToSdl[0x41] = 0x40; // F7
+    kDuke3DToSdl[0x42] = 0x41; // F8
+    kDuke3DToSdl[0x43] = 0x42; // F9
+    kDuke3DToSdl[0x44] = 0x43; // F10
+    kDuke3DToSdl[0x57] = 0x44; // F11
+    kDuke3DToSdl[0x58] = 0x45; // F12
+    kDuke3DToSdl[0x59] = 0x48; // Pause
+    kDuke3DToSdl[0xc8] = 0x52; // Up
+    kDuke3DToSdl[0xd2] = 0x49; // Insert
+    kDuke3DToSdl[0xd3] = 0x4c; // Delete
+    kDuke3DToSdl[0xc7] = 0x4a; // Home
+    kDuke3DToSdl[0xcf] = 0x4d; // End
+    kDuke3DToSdl[0xc9] = 0x4b; // PgUp
+    kDuke3DToSdl[0xd1] = 0x4e; // PgDn
+    kDuke3DToSdl[0xb8] = 0xe6; // RAlt
+    kDuke3DToSdl[0x9d] = 0xe4; // RCtrl
+    kDuke3DToSdl[0xb5] = 0x54; // KP /
+    kDuke3DToSdl[0x9c] = 0x58; // KP Enter
+    kDuke3DToSdl[0xd0] = 0x51; // Down
+    kDuke3DToSdl[0xcb] = 0x50; // Left
+    kDuke3DToSdl[0xcd] = 0x4f; // Right
+    kDuke3DToSdlInitialised = true;
 }
 
 // ============================================================
@@ -87,6 +152,7 @@ uint8_t cWindow_RP2350::ps2set2e0_to_sdl(uint8_t set2) {
 // ============================================================
 
 cWindow_RP2350::cWindow_RP2350() {
+    duke3d_to_sdl_init();
     mMouseX = HDMI_W / 2.0f;
     mMouseY = HDMI_H / 2.0f;
     mMouseButtons = 0;
@@ -147,12 +213,15 @@ void cWindow_RP2350::EventCheck() {
     }
 
     // --- Keyboard ---
+    // ps2kbd_get_key returns Duke3D-style scancodes (the wrapper was
+    // originally written for a Duke3D port). Translate to SDL HID
+    // usage scancodes which is what the rest of the game expects.
     ps2kbd_tick();
 
     int pressed;
     unsigned char raw_key;
     while (ps2kbd_get_key(&pressed, &raw_key)) {
-        uint8_t sdl_sc = ps2set2_to_sdl(raw_key);
+        uint8_t sdl_sc = kDuke3DToSdl[raw_key];
         if (sdl_sc == 0) continue;
 
         cEvent ev;

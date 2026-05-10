@@ -56,6 +56,13 @@ loc_2E675:;
 
 loc_2E6A4:;
     String_Input_Check();
+
+    // Consume the ASCII translation so the same keypress doesn't get
+    // re-applied next frame. Without this, holding any key for >1
+    // frame (which always happens at 50Hz) would push that character
+    // every frame until release, e.g. one A press becomes "AAAAA"
+    // and an Enter press still shows the previously-cached A.
+    mKeyCodeAscii = 0;
 }
 
 void cFodder::String_Input_Check() {

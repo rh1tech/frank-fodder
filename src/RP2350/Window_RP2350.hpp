@@ -22,10 +22,6 @@ class cWindow_RP2350 : public cWindow {
     // Mouse button state for absolute position reporting
     uint8_t mMouseButtons;
 
-    // PS/2 Set2 → SDL scancode translation
-    static uint8_t ps2set2_to_sdl(uint8_t set2);
-    static uint8_t ps2set2e0_to_sdl(uint8_t set2);
-
     // When > 0, RenderAt scales mScaleFitRows source rows vertically
     // into the 240-row HDMI frame using nearest-neighbour decimation
     // instead of cropping. 0 disables scaling and the default

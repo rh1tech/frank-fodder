@@ -1317,6 +1317,14 @@ void cFodder::GUI_Select_File_Loop(bool pShowCursor)
 
     do
     {
+#ifdef OPENFODDER_RP2350
+        // Restore the saved background each frame so the text-input
+        // cursor and the mouse pointer don't accumulate. Desktop SDL
+        // gets this from Video_Sleep(); the RP2350 build skips that
+        // for perf, so we do it here only on the screens that need it.
+        mSurface->Restore();
+#endif
+
         if (mSurface->isPaletteAdjusting())
             mSurface->palette_FadeTowardNew();
 
