@@ -337,32 +337,47 @@ void cWindow_RP2350::RenderAt(cSurface* pImage) {
     if (srcW == dstW && srcH == dstH) {
         memcpy(dst, src, (size_t)(dstW * dstH));
     } else {
-        // Game logical resolution is 320x200 (the visible play area inside
-        // the 352x364 surface). Letterbox vertically into the 320x240 HDMI
-        // buffer with 20 px black bars top + bottom; horizontally take the
-        // centred 320 cols.
+        // The cSurface backing buffer is always oversized (e.g. 352x364)
+        // but only the top-left mScreenSize area carries the live frame;
+        // everything below is leftover. Letterbox the logical screen into
+        // the 320x240 HDMI buffer, centred horizontally and vertically.
         memset(dst, 0, (size_t)(dstW * dstH));
 
-        // Take a 320x240 viewport from the top of the source. Skip the first
-        // kTopBlackRows rows entirely so the snow/sprite content above the
-        // OPEN FODDER title is never written to the framebuffer (the initial
-        // full-buffer memset(0) leaves them black). Doing the mask via a
-        // post-copy memset would race the HDMI scan-out DMA: scan-out reads
-        // the framebuffer in real time, so any window where source content
-        // sits in rows 0..N-1 is visible.
+        // Skip the first kTopSrcSkip rows of the logical screen so the
+        // snow/sprite content above the OPEN FODDER title bar is never
+        // written to the framebuffer (the initial memset(0) leaves them
+        // black). A post-copy memset would race the HDMI scan-out DMA.
+        //
+        // Logical screen height varies: gameplay is 225 rows, intro
+        // screens 260. After kTopSrcSkip the useful content is 209 / 244
+        // rows. We copy at most gameH (240):
+        //   - 209 < 240: centred with ~15px top + 16px bottom bars
+        //   - 244 > 240: skip the extra 4 rows from the top, fill the
+        //     whole HDMI height, no bars.
         const int gameW = 320;
         const int gameH = 240;
-        const int kTopBlackRows = 16;
+        const int kTopSrcSkip = 16;
+
+        // Logical screen size (set per-screen via SetScreenSize), not
+        // the full surface size. Using srcH would include the unused
+        // rows below the rendered area and pull garbage onto HDMI.
+        const int logW = (mScreenSize.mWidth > 0) ? mScreenSize.mWidth : srcW;
+        const int logH = (mScreenSize.mHeight > 0) ? mScreenSize.mHeight : srcH;
+
         int xCrop = (srcW - gameW) / 2;        // 16 for 352
-        int yCrop = 0;
         if (xCrop < 0) xCrop = 0;
 
-        int rowsToCopy = (srcH - yCrop < gameH) ? (srcH - yCrop) : gameH;
+        const int srcAvail = (logH > kTopSrcSkip) ? (logH - kTopSrcSkip) : 0;
+        int rowsToCopy = (srcAvail < gameH) ? srcAvail : gameH;
         if (rowsToCopy < 0) rowsToCopy = 0;
-        int colsToCopy = (srcW - xCrop < gameW) ? (srcW - xCrop) : gameW;
-        for (int y = kTopBlackRows; y < rowsToCopy; y++) {
-            const uint8_t* srcPtr = src + (y + yCrop) * srcW + xCrop;
-            uint8_t* dstPtr = dst + y * dstW;
+        const int extraTopSkip = srcAvail - rowsToCopy;
+        const int ySrcStart = kTopSrcSkip + extraTopSkip;
+        const int yDstStart = (gameH - rowsToCopy) / 2;
+        const int srcAvailW = (logW < (srcW - xCrop)) ? logW : (srcW - xCrop);
+        int colsToCopy = (srcAvailW < gameW) ? srcAvailW : gameW;
+        for (int y = 0; y < rowsToCopy; y++) {
+            const uint8_t* srcPtr = src + (y + ySrcStart) * srcW + xCrop;
+            uint8_t* dstPtr = dst + (y + yDstStart) * dstW;
             memcpy(dstPtr, srcPtr, (size_t)colsToCopy);
         }
     }
