@@ -168,31 +168,38 @@ bool cSurface::palette_FadeTowardNew() {
 		// Each component of the current color
 		for( int i = 0; i < 3; ++i ) {
 
-			int8 al = mPaletteNew[cx].getPos(i);
-			int8 bl = mPalette[cx].getPos(i);
+			// 8-bit channels (0..255) don't fit in int8 once we negate
+			// for the delta. Promote to int16 before the subtraction so
+			// values >127 step toward target correctly. The original
+			// Amiga sources used 6-bit values where int8 was enough; the
+			// 4-bit-replicated 8-bit promotion overflowed silently and
+			// left bright colours (e.g. white text) stuck partway
+			// through fades.
+			int16 nw = (int16)mPaletteNew[cx].getPos(i);
+			int16 cu = (int16)mPalette[cx].getPos(i);
 
 			// Difference between current and target
-			al -= bl;
+			int16 d = nw - cu;
 
 			// No Difference?
-			if(!al)
+			if(!d)
 				continue;
 
 			// We divide by two, 3 times, unless we reach 1 (the last possible enabled bit)
-			if( al != 1 ) {
-				al >>= 1;
+			if( d != 1 ) {
+				d >>= 1;
 
-				if( al != 1 ) {
-					al >>= 1;
+				if( d != 1 ) {
+					d >>= 1;
 
-					if( al != 1 )
-						al >>= 1;
+					if( d != 1 )
+						d >>= 1;
 				}
 			}
 
 			// loc_13918
 			// Set the new color
-			mPalette[cx].setPos(i, bl + al );
+			mPalette[cx].setPos(i, (uint8)(cu + d));
 
 			// Still fading
 			mPaletteAdjusting = true;

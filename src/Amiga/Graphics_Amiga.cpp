@@ -1579,6 +1579,15 @@ void cGraphics_Amiga::Briefing_Intro_Helicopter_Play(
 
 	do {
 
+#ifdef OPENFODDER_RP2350
+		// Wipe the previous frame's parallax/text/helicopter overlays before
+		// redrawing this frame's slightly-offset positions. Desktop SDL gets
+		// this wipe from the per-frame Restore in Video_Sleep; the RP2350
+		// build skips that for perf so we restore explicitly here. Without
+		// this the slide-in title text accumulates into a horizontal smear.
+		mSurface->Restore();
+#endif
+
 		if (mSurface->isPaletteAdjusting())
 			mSurface->palette_FadeTowardNew();
 

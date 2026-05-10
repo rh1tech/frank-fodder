@@ -274,35 +274,22 @@ void cWindow_RP2350::RenderAt(cSurface* pImage) {
     }
 
     // Update HDMI palette from surface palette, but only entries that
-    // actually changed. The font palette range 0xf0..0xff is overridden
-    // with a hardcoded white→black gradient because the HDMI driver
-    // reserves 0xf0..0xf3 as TMDS sync-control indices and substitutes
-    // them at scan-out with the nearest-color match in 0xf4..0xff.
+    // actually changed. All palette decoders (DecodePalette /
+    // LoadPalette_Amiga / CMAP) emit 8-bit channel values, so values
+    // pass through unchanged below the TMDS reserved range.
     //
-    // The game's source pixels use 0xf1 (letter body), 0xf2 (AA), and
-    // 0xf4 (drop shadow). For the substitute lookup to land on the
-    // right shade, palette[0xf1] must match an entry in 0xf4..0xff. We
-    // populate 0xff with white, 0xfe/0xfd with mid grays, and 0xf4 with
-    // the shadow color. palette[0xf0..0xf3] mirrors the brightness it
-    // wants the substitute to pick. The rest of the palette is passed
-    // through unchanged so the scene colors stay correct.
-    static const uint32_t kFontPalette[16] = {
-        0x00000000u, // 0xf0  unused; substitute target = darkest
-        0x00FFFFFFu, // 0xf1  letter body  -> matches palette[0xff]
-        0x00C0C0C0u, // 0xf2  AA           -> matches palette[0xfe]
-        0x00808080u, // 0xf3  darker AA    -> matches palette[0xfd]
-        0x00101020u, // 0xf4  drop shadow (directly displayed)
-        0x00000000u, // 0xf5
-        0x00080808u, // 0xf6
-        0x00101010u, // 0xf7
-        0x00202020u, // 0xf8
-        0x00303030u, // 0xf9
-        0x00404040u, // 0xfa
-        0x00606060u, // 0xfb
-        0x00808080u, // 0xfc
-        0x00808080u, // 0xfd  substitute target for 0xf3
-        0x00C0C0C0u, // 0xfe  substitute target for 0xf2
-        0x00FFFFFFu, // 0xff  substitute target for 0xf1
+    // The HDMI driver reserves indices 0xf0..0xf3 as TMDS sync-control
+    // codes and substitutes them at scan-out with the nearest color in
+    // 0xf4..0xff. The game's source pixels use 0xf1 (letter body),
+    // 0xf2 (AA), 0xf3 (darker AA), and 0xf4 (drop shadow). To keep
+    // text legible during palette fades we mirror the live values of
+    // 0xf1..0xf3 into 0xff/0xfe/0xfd respectively, so the substitute
+    // lookup lands on a matching colour. 0xf0 is unused by the game so
+    // we leave it black.
+    auto pack888 = [](const cPalette& p) -> uint32_t {
+        return ((uint32_t)p.mRed << 16) |
+               ((uint32_t)p.mGreen << 8) |
+                (uint32_t)p.mBlue;
     };
 
     const cPalette* pal = pImage->GetPalette();
@@ -311,15 +298,16 @@ void cWindow_RP2350::RenderAt(cSurface* pImage) {
         static bool first = true;
         for (size_t i = 0; i < g_MaxColors; i++) {
             uint32_t c;
-            if (i >= 0xf0) {
-                c = kFontPalette[i - 0xf0];
+            if (i == 0xf0) {
+                c = 0u;
+            } else if (i == 0xff) {
+                c = pack888(pal[0xf1]);     // mirror letter body
+            } else if (i == 0xfe) {
+                c = pack888(pal[0xf2]);     // mirror AA
+            } else if (i == 0xfd) {
+                c = pack888(pal[0xf3]);     // mirror darker AA
             } else {
-                // All palette decoders now emit 8-bit channel values
-                // (DecodePalette / LoadPalette_Amiga / CMAP all use
-                // the (n<<4)|n 4-bit replication trick). Pass through.
-                c = ((uint32_t)pal[i].mRed << 16) |
-                    ((uint32_t)pal[i].mGreen << 8) |
-                     (uint32_t)pal[i].mBlue;
+                c = pack888(pal[i]);
             }
             if (first || c != last_palette[i]) {
                 graphics_set_palette((uint8_t)i, c);
