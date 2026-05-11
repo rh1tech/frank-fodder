@@ -100,11 +100,17 @@ void cFodder::Campaign_Select_DrawMenu(const char* pTitle, const char* pSubTitle
     GUI_Button_Draw_Small("EXIT", 0xB3 + YOffset);
     GUI_Button_Setup(&cFodder::GUI_Button_Load_Exit);
 
+#ifndef OPENFODDER_RP2350
+    // Options/About screens are not wired up on the RP2350 port — there's
+    // no SDL_mixer, no save-config persistence, and no need for the
+    // user-facing about screen on a single-binary firmware. Hide both
+    // buttons so the user can't open dead screens.
     GUI_Button_Draw_SmallAt("ABOUT", 0xA, 0xB3 + YOffset);
     GUI_Button_Setup(&cFodder::GUI_Button_Show_About);
 
     GUI_Button_Draw_SmallAt("OPTIONS", 0xA, 0x9C + YOffset);
     GUI_Button_Setup(&cFodder::GUI_Button_Show_Options);
+#endif
 
 
     int16 ItemCount = 0;

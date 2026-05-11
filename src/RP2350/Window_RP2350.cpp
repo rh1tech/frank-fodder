@@ -183,13 +183,19 @@ bool cWindow_RP2350::InitWindow(const std::string& pWindowTitle) {
     // came online — the mouse bit-bang protocol is sensitive to
     // simultaneous PIO activity on the same instance, so the order
     // matters and is enforced there.
-
-    // Initialize HDMI output. The driver owns a single static SRAM
-    // framebuffer; we get its address via graphics_get_buffer().
-    graphics_init(g_out_HDMI);
-    graphics_set_res(HDMI_W, HDMI_H);
+    //
+    // HDMI is now initialised in main.c so the welcome and SD-error
+    // screens can paint before any game objects exist. Re-running
+    // graphics_init here would re-claim PIO state machines and DMA
+    // channels that are already in use, so we just use the existing
+    // framebuffer.
+    //
+    // We deliberately do NOT clear the framebuffer here — fodder_rp2350.cpp
+    // paints a "loading..." panel before Prepare so the user sees a
+    // stable image while plugins, version data, and the intro setup
+    // load. Wiping the framebuffer here would hide that panel until
+    // the campaign-select draws its first frame.
     uint8_t* fb = graphics_get_buffer();
-    if (fb) memset(fb, 0, HDMI_W * HDMI_H);
     printf("HDMI framebuffer: %p (SRAM, single buffer)\n", (void*)fb);
 
     printf("Window initialized: HDMI %dx%d, PS/2 keyboard + mouse\n", HDMI_W, HDMI_H);

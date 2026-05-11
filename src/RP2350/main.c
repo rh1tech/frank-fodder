@@ -18,8 +18,17 @@
 #include "board_config.h"
 #include "hardware/pio.h"
 #include "ff.h"
+#include "HDMI.h"
+#include "frank_fodder_welcome.h"
 #ifdef USB_HID_ENABLED
 #include "pico/time.h"
+#endif
+
+#ifndef HDMI_W
+#define HDMI_W 320
+#endif
+#ifndef HDMI_H
+#define HDMI_H 240
 #endif
 
 extern uint8_t __psram_data_start__;
@@ -369,12 +378,42 @@ int main(void) {
 
     printf("=== frank-fodder (Cannon Fodder) RP2350 ===\n");
 
+    /* Bring HDMI up early so the welcome and SD-error screens have a
+     * framebuffer to draw into. cWindow_RP2350::InitWindow is now a
+     * no-op for HDMI bring-up — it just clears the framebuffer.
+     *
+     * graphics_init internally times the TMDS PIO clkdiv against
+     * clock_get_hz(clk_sys), so it must run AFTER the overclock above. */
+    graphics_init(g_out_HDMI);
+    graphics_set_res(HDMI_W, HDMI_H);
+    {
+        uint8_t* fb = graphics_get_buffer();
+        if (fb) memset(fb, 0, HDMI_W * HDMI_H);
+    }
+
+    /* Show the cold-boot welcome. Skippable with any keypress; capped
+     * at ~30 s so a board left running in attract mode will eventually
+     * advance to the SD mount on its own. */
+    frank_fodder_show_welcome(30000u);
+
+    /* Replace the welcome screen with a loading panel. The framebuffer
+     * holds this image while we mount the SD card, init the audio I2S,
+     * load plugins, switch to the retail Amiga version, decode hills.lbm
+     * + pstuff.lbm into PSRAM, and play through the intro setup — none
+     * of which write to the framebuffer until the game starts blitting
+     * frames into the campaign-select. Without this, the user stares at
+     * a black screen for several seconds. */
+    frank_fodder_show_loading("LOADING...", "MOUNTING MICROSD CARD");
+
     /* Mount SD card */
     static FATFS fs;
     FRESULT fr = f_mount(&fs, "", 1);
     if (fr != FR_OK) {
         printf("SD card mount failed: %d\n", fr);
-        while (1) tight_loop_contents();
+        char detail[64];
+        snprintf(detail, sizeof(detail), "FATFS MOUNT FAILED (CODE %d)", fr);
+        frank_fodder_show_sd_error(detail, "NO READABLE FILESYSTEM ON THE CARD.");
+        /* Never returns. */
     }
     printf("SD card mounted\n");
 
@@ -384,7 +423,10 @@ int main(void) {
         fr = f_chdir("/FODDER");
         if (fr != FR_OK) {
             printf("No /fodder directory on SD card (err %d)\n", fr);
-            while (1) tight_loop_contents();
+            char detail[64];
+            snprintf(detail, sizeof(detail), "/FODDER DIRECTORY MISSING (CODE %d)", fr);
+            frank_fodder_show_sd_error(detail, "GAME DATA NOT FOUND ON THE CARD.");
+            /* Never returns. */
         }
     }
     printf("Working directory: /fodder\n");

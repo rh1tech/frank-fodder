@@ -212,6 +212,7 @@ set(RP2350_SOURCES
     src/RP2350/main.c
     src/RP2350/fatfs_stdio.c
     src/RP2350/fodder_rp2350.cpp
+    src/RP2350/frank_fodder_welcome.cpp
     src/RP2350/new_delete.cpp
     src/RP2350/runtime_trace.c
     src/RP2350/Window_RP2350.cpp

@@ -21,18 +21,42 @@ extern "C" {
 #include "pico/multicore.h"
 #include "pico/stdlib.h"
 #include "pico/stdio.h"
+#include "hardware/irq.h"
+#include "hardware/dma.h"
 #include "board_config.h"
 #include "HDMI.h"
 #include "ps2.h"
 #include "ps2kbd_wrapper.h"
+#include "frank_fodder_welcome.h"
 extern stdio_driver_t stdio_usb;
 }
 
-// Wrapper run on Core 1: rebinds the HDMI DMA IRQ so it's serviced on Core 1
-// (away from Core 0's Paula audio + Fodder game thread), then does the
-// regular Interrupt_Sim work.
+// Hand-off flag: Core 1 sets this after enabling the HDMI DMA IRQ for
+// itself, signalling Core 0 that it is safe to disable its own copy
+// without leaving the DMA chain unserviced.
+static volatile bool g_core1_hdmi_irq_ready = false;
+
+// Wrapper run on Core 1: takes over the HDMI DMA IRQ so it's serviced
+// on Core 1 (away from Core 0's audio fill + game thread), then does
+// the regular Interrupt_Sim work.
+//
+// main.c brought HDMI up early to draw the welcome and loading screens,
+// so the DMA IRQ is currently enabled on Core 0. The hand-off must
+// not leave a window where neither core services the IRQ — if the
+// chain stalls even briefly, the TMDS PIO drains and the monitor
+// drops sync. Sequence:
+//
+//   Core 1 here: enable IRQ (irq_set_enabled is per-core — Core 0 keeps
+//                its copy enabled at this point, so the IRQ is now
+//                handled twice per fire; ints0 is cleared on first
+//                handler entry so the second core just no-ops).
+//   Core 1 here: set the hand-off flag.
+//   Core 0 in fodder_rp2350_main: spins on the flag, then disables IRQ
+//                on Core 0 — at which point only Core 1 services it.
 static void core1_with_hdmi_irq(void) {
     graphics_init_irq_on_this_core();
+    __sync_synchronize();
+    g_core1_hdmi_irq_ready = true;
     g_Fodder->Interrupt_Sim();
 }
 
@@ -104,14 +128,19 @@ extern "C" void fodder_rp2350_main(void) {
     rp2350_audio_init();
     printf("[fodder] Audio initialised\n"); sleep_ms(50);
 
-    // Bind HDMI DMA IRQ to Core 1 instead of Core 0. Core 0 runs the game
-    // loop, audio fill IRQ, USB CDC, and SD card I/O — any of which can
-    // delay the HDMI scanline IRQ enough to cause a moving black bar.
-    // Core 1 only runs Interrupt_Sim so HDMI timing is deterministic there.
-    graphics_set_defer_irq_to_core1(true);
+    // HDMI was brought up in main.c so the welcome and SD-error
+    // screens have a framebuffer. The DMA IRQ is currently bound to
+    // Core 0; we move it to Core 1 (away from the game thread, audio
+    // fill IRQ, USB CDC, and SD card I/O) just before the multicore
+    // launch below — see the irq_set_enabled hand-off there.
 
+    // Loading panels held on the framebuffer through the long surface
+    // allocations and asset decodes — without this the user stares at
+    // a black screen for several seconds.
+    frank_fodder_show_loading("LOADING...", "ALLOCATING SURFACES");
     g_Fodder->Prepare(params);
     printf("[fodder] Prepare done\n"); sleep_ms(50);
+    frank_fodder_show_loading("LOADING...", "DECODING GAME ASSETS");
 
     /* ---- Pre-game diagnostics ---- */
     {
@@ -126,7 +155,35 @@ extern "C" void fodder_rp2350_main(void) {
         printf("[diag] GetRetail=%p GetDemo=%p\n", (void*)retail, (void*)demo);
     }
 
+    // Hand the HDMI DMA IRQ off to Core 1. main.c enabled it on Core 0
+    // for the welcome and loading screens; the hand-off has to overlap
+    // — disabling on Core 0 BEFORE Core 1 enables would leave the DMA
+    // chain unserviced for the multicore-launch latency window, draining
+    // the TMDS PIO and dropping HDMI sync.
+    //
+    // Order:
+    //   1. Launch Core 1 (still has only Core 0 servicing the IRQ).
+    //   2. Wait for Core 1 to enable IRQ on itself and raise the
+    //      ready flag (now BOTH cores service it; harmless because
+    //      ints0 is cleared on first entry).
+    //   3. Disable IRQ on Core 0 (now only Core 1 services it).
     multicore_launch_core1(core1_with_hdmi_irq);
+
+    // Bounded wait so a misbehaving Core 1 can't deadlock us.
+    {
+        const uint32_t deadline = time_us_32() + 200000;   // 200 ms
+        while (!g_core1_hdmi_irq_ready) {
+            if ((int32_t)(time_us_32() - deadline) >= 0) {
+                printf("[fodder] WARN: Core1 HDMI IRQ ready timeout — keeping IRQ on Core 0\n");
+                break;
+            }
+            tight_loop_contents();
+        }
+    }
+    if (g_core1_hdmi_irq_ready) {
+        irq_set_enabled(VIDEO_DMA_IRQ, false);
+    }
+
     printf("[fodder] Core1 launched, entering main loop\n");
     fflush(stdout);
     sleep_ms(200);
