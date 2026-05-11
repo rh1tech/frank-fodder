@@ -79,14 +79,14 @@ frank-fodder requires 8 MB PSRAM. Without PSRAM, the game cannot allocate its he
 ### SD Card Setup
 
 1. Format an SD card as **FAT32**.
-2. Copy the Cannon Fodder data files to the SD card ("fodder" directory). The build expects the same folder layout as upstream Open Fodder — for the Amiga version, place the `.dat` and `.ini` files at the SD card root; for the PC CD version, place the CD assets in the matching directories.
+2. Copy the Cannon Fodder data files to the SD card ("fodder" directory). The build expects the same folder layout as upstream Open Fodder: place the assets in the matching directories.
 3. Insert the SD card and power on the device.
 
 ### Welcome Screen
 
-On boot, frank-fodder shows a cold-boot welcome screen with the Open Fodder palette artwork (mountains, palms, helicopters). Press **A** / **Start** on the keyboard or click to continue.
+On boot, frank-fodder shows a cold-boot welcome screen with the Open Fodder palette artwork (mountains, palms, helicopters). Press a key on the keyboard or click to continue.
 
-If no SD card is detected, an error message is shown for 5 seconds before the loading screen.
+If no SD card is detected, an error message is shown.
 
 ### Controls
 
