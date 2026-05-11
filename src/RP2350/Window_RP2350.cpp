@@ -24,6 +24,9 @@
 #include "ps2kbd_wrapper.h"
 #include "board_config.h"
 #include "audio.h"
+#ifdef USB_HID_ENABLED
+#include "usbhid.h"
+#endif
 
 extern "C" {
 #include "pico/stdlib.h"
@@ -230,6 +233,26 @@ void cWindow_RP2350::EventCheck() {
         mEvents.push_back(ev);
     }
 
+#ifdef USB_HID_ENABLED
+    // USB HID keyboard. The driver returns Usage-Page-0x07 codes, which
+    // are exactly the SDL HID-usage scancodes the game already speaks,
+    // so no Duke3D translation table is needed. Modifier pseudocodes
+    // 0xE0/E1/E2 from hid_app.c also match SDL_SCANCODE_L{CTRL,SHIFT,ALT}.
+    // tuh_task() is pumped from the repeating-alarm timer in main.c at
+    // ~1 kHz, so we don't call usbhid_task() here — the queue is
+    // already drained.
+    {
+        uint8_t hid_kc;
+        int down;
+        while (usbhid_get_key_action(&hid_kc, &down)) {
+            cEvent ev;
+            ev.mType   = down ? eEvent_KeyDown : eEvent_KeyUp;
+            ev.mButton = (unsigned int)hid_kc;
+            mEvents.push_back(ev);
+        }
+    }
+#endif
+
     // --- Mouse ---
     // Always read state, even if no motion — a button click without
     // any cursor movement still needs to fire a button event. The
@@ -239,6 +262,33 @@ void cWindow_RP2350::EventCheck() {
     int8_t  wheel;
     uint8_t buttons;
     (void)ps2_mouse_get_state(&dx, &dy, &wheel, &buttons);
+
+#ifdef USB_HID_ENABLED
+    // Merge USB mouse on top of PS/2: deltas add, buttons OR. The game
+    // sees one logical mouse regardless of which port the user plugged
+    // their device into. Y is already inverted inside the USB driver
+    // (hid_app.c negates report->y), matching ps2_mouse_get_state.
+    //
+    // tuh_task() is now pumped at ~1 kHz from a repeating alarm in
+    // main.c, so by the time we read the accumulator here it already
+    // holds a full frame's worth of per-millisecond deltas summed
+    // up. No extra scale factor is needed — pass the deltas through
+    // 1:1, same as the PS/2 path. PS/2 stays untouched either way.
+    {
+        usbhid_mouse_state_t um;
+        usbhid_get_mouse_state(&um);
+        int32_t sx = (int32_t)dx + (int32_t)um.dx;
+        int32_t sy = (int32_t)dy + (int32_t)um.dy;
+        if (sx >  32767) sx =  32767;
+        if (sx < -32768) sx = -32768;
+        if (sy >  32767) sy =  32767;
+        if (sy < -32768) sy = -32768;
+        dx = (int16_t)sx;
+        dy = (int16_t)sy;
+        if (um.wheel != 0 && wheel == 0) wheel = um.wheel;
+        buttons = (uint8_t)(buttons | (um.buttons & 0x07));
+    }
+#endif
 
     bool moved = (dx != 0) || (dy != 0);
     if (moved) {

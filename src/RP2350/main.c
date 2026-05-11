@@ -18,6 +18,9 @@
 #include "board_config.h"
 #include "hardware/pio.h"
 #include "ff.h"
+#ifdef USB_HID_ENABLED
+#include "pico/time.h"
+#endif
 
 extern uint8_t __psram_data_start__;
 extern uint8_t __psram_data_end__;
@@ -107,11 +110,19 @@ static void __no_inline_not_in_flash_func(set_flash_timings)(int cpu_mhz) {
 void __real_panic(const char *fmt, ...);
 
 void __attribute__((noreturn)) __wrap_panic(const char *fmt, ...) {
-    /* Suppress known-harmless TinyUSB endpoint panics.
-     * Can't return — panic() is noreturn, compiler omits code after call.
-     * Instead, disable USB stdio (prevents further panics) and park
-     * this core.  If Core 1 hits it, Core 0 keeps running. */
-    if (fmt && strstr(fmt, "inactive ep")) {
+    /* Suppress known-harmless TinyUSB panics. The CDC stack trips on
+     * "inactive ep" when the host serial port disconnects mid-transfer;
+     * the host stack has its own family of asserts during enumeration
+     * (hub power glitches, descriptor races, etc.) that we don't want
+     * to crash the game over either. Can't return — panic() is
+     * noreturn, the compiler omits code after the call — so we park
+     * this core in a tight loop. If Core 1 hits it, Core 0 keeps
+     * running. */
+    if (fmt && (strstr(fmt, "inactive ep") ||
+                strstr(fmt, "Host") ||
+                strstr(fmt, "HCD") ||
+                strstr(fmt, "tuh") ||
+                strstr(fmt, "EP"))) {
         while (1) tight_loop_contents();
     }
 
@@ -222,6 +233,15 @@ static void check_crash_info(void) {
     }
 }
 
+#ifdef USB_HID_ENABLED
+extern void usbhid_task(void);
+static bool usb_hid_pump_cb(repeating_timer_t *rt) {
+    (void)rt;
+    usbhid_task();
+    return true;
+}
+#endif
+
 int main(void) {
     /* Stay at the boot clock (~150 MHz) until PS/2 mouse is initialised.
      * The PS/2 host-to-device bit-bang protocol is timing-sensitive: at
@@ -240,12 +260,18 @@ int main(void) {
     }
     printf("\nfrank-fodder booting...\n");
 
+#ifndef USB_HID_ENABLED
+    /* USB CDC stdio is up — wait briefly so the host has a chance to
+     * attach and capture the early boot log. With USB_HID we own the
+     * USB controller in Host mode instead, so there is no CDC console
+     * to wait for; skip the dots and start immediately. */
     printf("Waiting for USB...");
     for (int i = 0; i < 50; i++) {
         sleep_ms(100);
         printf(".");
     }
     printf("\n");
+#endif
     printf("Boot clock: %lu Hz (PS/2 init runs here)\n",
            clock_get_hz(clk_sys));
 
@@ -315,6 +341,31 @@ int main(void) {
 
     /* Show crash info from previous run if the hardfault handler saved any */
     check_crash_info();
+
+#ifdef USB_HID_ENABLED
+    /* Bring up TinyUSB Host so a USB keyboard/mouse can supplement the
+     * PS/2 ones. CDC stdio is disabled in this build (Host and Device
+     * can't both own the controller), so all debug output goes over UART. */
+    {
+        extern void usbhid_wrapper_init(void);
+        printf("Initializing USB HID Host...\n");
+        usbhid_wrapper_init();
+    }
+
+    /* Pump tuh_task() at ~1 kHz from a repeating alarm. The game's
+     * EventCheck only runs at ~50 Hz, which is far too slow for USB
+     * mouse reports — they queue up inside TinyUSB and the cursor
+     * stutters / lags by a frame. Polling at 1 ms drains the queue
+     * fast enough that movement feels real-time. tuh_task() itself
+     * is short and runs in IRQ context here; the actual report
+     * processing happens inside hid_app.c which only twiddles a
+     * few volatile counters and a small key queue, so it's
+     * IRQ-safe. */
+    {
+        static repeating_timer_t s_usb_timer;
+        add_repeating_timer_us(-1000, usb_hid_pump_cb, NULL, &s_usb_timer);
+    }
+#endif
 
     printf("=== frank-fodder (Cannon Fodder) RP2350 ===\n");
 
