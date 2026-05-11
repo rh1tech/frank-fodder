@@ -24,6 +24,7 @@
 
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 extern "C" {
@@ -181,11 +182,22 @@ inline int isin(int phase) {
 }
 
 // ---- Palette ------------------------------------------------------
-constexpr int kSkyBands = 16;
+//
+// Open Fodder slate-blue sky over 3-layer parallax mountain silhouettes
+// (jungle greens, far/dim → near/dark), with a foreground tree
+// silhouette layer drawn in pure shadow black on top of the near
+// mountain.
+//
+//   0          : drop shadow / palm silhouette (near-black)
+//   1..2       : sky (dark slate, light slate) — Bayer dithered
+//   17..19     : 3 mountain silhouette layers (far → near)
+//   20..27     : title gradient (sand-yellow → amber → orange-red)
+//   28         : ticker text (white)
+//   29         : ticker underline glow (sand-yellow)
 enum : uint8_t {
     kColShadow      = 0,
-    kColSky0        = 1,
-    kColSkyLast     = kColSky0 + kSkyBands - 1,   // 16
+    kColSkyDark     = 1,
+    kColSkyLight    = 2,
     kColMtnFar      = 17,
     kColMtnMid      = 18,
     kColMtnNear     = 19,
@@ -197,64 +209,59 @@ enum : uint8_t {
 
 constexpr int kPaletteCount = 30;
 
-const uint8_t kSkyKeyR[8] = { 0x10, 0x28, 0x4a, 0x76, 0xa2, 0xcc, 0xee, 0xff };
-const uint8_t kSkyKeyG[8] = { 0x14, 0x18, 0x20, 0x2a, 0x44, 0x6e, 0xa4, 0xd8 };
-const uint8_t kSkyKeyB[8] = { 0x40, 0x58, 0x66, 0x70, 0x70, 0x66, 0x60, 0x88 };
+// Open Fodder palette references (eyeballed from the Amiga campaign-
+// select screenshot — the dominant dither pair in that scene).
+constexpr uint8_t kSkyDarkRGB [3] = { 0x18, 0x28, 0x60 };
+constexpr uint8_t kSkyLightRGB[3] = { 0x40, 0x58, 0x90 };
 
-constexpr uint8_t kMtnFarRGB[3]  = { 0x40, 0x20, 0x50 };
-constexpr uint8_t kMtnMidRGB[3]  = { 0x20, 0x10, 0x30 };
-constexpr uint8_t kMtnNearRGB[3] = { 0x08, 0x06, 0x18 };
+// Mountain silhouette layers — 3 stops of jungle green going from
+// dim/far to dark/near.
+constexpr uint8_t kMtnFarRGB [3] = { 0x38, 0x4c, 0x14 };
+constexpr uint8_t kMtnMidRGB [3] = { 0x20, 0x30, 0x0c };
+constexpr uint8_t kMtnNearRGB[3] = { 0x10, 0x18, 0x06 };
 
 inline uint32_t pack888(uint8_t r, uint8_t g, uint8_t b) {
     return ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b;
 }
 
 void installPalette() {
-    // Index 0: drop-shadow / void
+    // Index 0: drop shadow / silhouette black.
     graphics_set_palette(kColShadow, 0u);
 
-    // Sky gradient: linear interpolation between 8 key stops, expanded
-    // to 16 palette slots. drawSky() then dithers between adjacent
-    // slots so transitions read continuous despite the 16-band palette.
-    for (int i = 0; i < kSkyBands; ++i) {
-        const int t    = i * (8 - 1);
-        const int seg  = t / (kSkyBands - 1);
-        const int rem  = t - seg * (kSkyBands - 1);
-        const int span = kSkyBands - 1;
-        const int r = kSkyKeyR[seg] + (kSkyKeyR[seg + 1] - kSkyKeyR[seg]) * rem / span;
-        const int g = kSkyKeyG[seg] + (kSkyKeyG[seg + 1] - kSkyKeyG[seg]) * rem / span;
-        const int b = kSkyKeyB[seg] + (kSkyKeyB[seg + 1] - kSkyKeyB[seg]) * rem / span;
-        graphics_set_palette(kColSky0 + i, pack888((uint8_t)r, (uint8_t)g, (uint8_t)b));
-    }
+    auto setRGB = [](uint8_t idx, const uint8_t rgb[3]) {
+        graphics_set_palette(idx, pack888(rgb[0], rgb[1], rgb[2]));
+    };
 
-    // Mountain layers
-    graphics_set_palette(kColMtnFar,  pack888(kMtnFarRGB[0],  kMtnFarRGB[1],  kMtnFarRGB[2]));
-    graphics_set_palette(kColMtnMid,  pack888(kMtnMidRGB[0],  kMtnMidRGB[1],  kMtnMidRGB[2]));
-    graphics_set_palette(kColMtnNear, pack888(kMtnNearRGB[0], kMtnNearRGB[1], kMtnNearRGB[2]));
+    setRGB(kColSkyDark,  kSkyDarkRGB);
+    setRGB(kColSkyLight, kSkyLightRGB);
+    setRGB(kColMtnFar,   kMtnFarRGB);
+    setRGB(kColMtnMid,   kMtnMidRGB);
+    setRGB(kColMtnNear,  kMtnNearRGB);
 
-    // Title gradient: classic demoscene fire (white → yellow → orange →
-    // red → magenta).
-    const uint8_t titR[8] = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xe0, 0xa8, 0x60 };
-    const uint8_t titG[8] = { 0xff, 0xf4, 0xd0, 0x90, 0x40, 0x18, 0x00, 0x00 };
-    const uint8_t titB[8] = { 0xff, 0x80, 0x20, 0x00, 0x00, 0x00, 0x40, 0x80 };
+    // Title gradient: sand-yellow → warm amber → orange-red. Reads as
+    // sun-bleached rather than demoscene fire, matching the OPEN FODDER
+    // logo lettering.
+    const uint8_t titR[8] = { 0xff, 0xff, 0xff, 0xf4, 0xe0, 0xc8, 0xa0, 0x70 };
+    const uint8_t titG[8] = { 0xff, 0xf0, 0xd8, 0xa8, 0x70, 0x40, 0x20, 0x10 };
+    const uint8_t titB[8] = { 0xc8, 0x70, 0x30, 0x10, 0x00, 0x00, 0x00, 0x00 };
     for (int i = 0; i < 8; ++i) {
         graphics_set_palette(kColTitle0 + i, pack888(titR[i], titG[i], titB[i]));
     }
 
-    // Ticker text + warm glow underline.
     graphics_set_palette(kColTicker,     pack888(0xff, 0xff, 0xff));
-    graphics_set_palette(kColTickerGlow, pack888(0xff, 0xa0, 0x10));
+    graphics_set_palette(kColTickerGlow, pack888(0xf4, 0xc8, 0x40));
 }
 
-// Fade the three mountain palette slots toward the warm horizon sky color,
-// parameterized by `t` = 0..256 where 0 is fully visible and 256 is fully
-// merged with the horizon — the silhouettes dissolve into the sunset.
+// Fade the 3 mountain silhouette layers toward the dark sky color.
+// Parameterized by `t` = 0..256 where 0 is fully visible and 256 is
+// fully merged with the sky — the silhouettes crystallise out of the
+// haze during the intro and dissolve back into it during the outro.
 void fadeMountains(int t) {
     if (t < 0)   t = 0;
     if (t > 256) t = 256;
-    const uint8_t targetR = kSkyKeyR[7];
-    const uint8_t targetG = kSkyKeyG[7];
-    const uint8_t targetB = kSkyKeyB[7];
+    const uint8_t targetR = kSkyDarkRGB[0];
+    const uint8_t targetG = kSkyDarkRGB[1];
+    const uint8_t targetB = kSkyDarkRGB[2];
 
     auto mix = [&](const uint8_t src[3], uint8_t dstIdx) {
         const uint8_t r = (uint8_t)(src[0] + ((targetR - src[0]) * t) / 256);
@@ -330,10 +337,7 @@ void drawText(uint8_t *fb, int x, int y, const char *s, uint8_t color) {
     }
 }
 
-// ---- Sky gradient -------------------------------------------------
-
-constexpr int kSkyTop    = 0;
-constexpr int kSkyBottom = 156;   // below this, mountains take over (tuned for 240H)
+// ---- Bayer matrix (used by sky, grass, and mountain dither) -------
 
 constexpr uint8_t kBayer4[4][4] = {
     {  0,  8,  2, 10 },
@@ -342,28 +346,35 @@ constexpr uint8_t kBayer4[4][4] = {
     { 15,  7, 13,  5 },
 };
 
+// ---- Sky -----------------------------------------------------------
+//
+// Single dithered slate-blue field covering the whole frame. The
+// mountain renderer overpaints the lower half with parallax silhouettes,
+// so painting sky here for every pixel is the simplest correct path.
+//
+// Dither rule: Bayer values are 0..15; comparing against a threshold
+// of 8 gives the classic 50/50 Amiga checkerboard. (`(thr & 1)`
+// produces horizontal stripes — the matrix's bit-0 column doesn't vary
+// row-to-row.)
+
 void drawSky(uint8_t *fb) {
-    const int bandH = 16;
-    for (int y = kSkyTop; y < kSkyBottom; ++y) {
-        const int pos = (y - kSkyTop) * (kSkyBands - 1) * bandH /
-                        (kSkyBottom - kSkyTop);
-        int bandLo = pos / bandH;
-        int weight = pos - bandLo * bandH;
-        if (bandLo >= kSkyBands - 1) {
-            bandLo = kSkyBands - 1;
-            weight = 0;
-        }
-        const uint8_t cLo = (uint8_t)(kColSky0 + bandLo);
-        const uint8_t cHi = (uint8_t)(kColSky0 + bandLo + (weight > 0 ? 1 : 0));
+    for (int y = 0; y < kScreenH; ++y) {
         uint8_t *row = fb + y * kScreenW;
-        const uint8_t *bayerRow = kBayer4[y & 3];
+        const uint8_t *bayer = kBayer4[y & 3];
         for (int x = 0; x < kScreenW; ++x) {
-            row[x] = (weight > bayerRow[x & 3]) ? cHi : cLo;
+            row[x] = (bayer[x & 3] >= 8) ? kColSkyLight : kColSkyDark;
         }
     }
 }
 
 // ---- Parallax mountains -------------------------------------------
+//
+// Direct port of frank-quest's mountain renderer. Three layers, each a
+// chain of triangular peaks at fixed heights with a per-layer
+// amplitude scale and scroll speed, plus sub-pixel Bayer dithering on
+// the silhouette top edge so slow horizontal scroll reads as smooth
+// motion instead of once-every-N-frames jumps. Recolored to the new
+// jungle-green palette but otherwise identical to the cabal version.
 
 constexpr int kPeakCount = 23;
 const uint8_t kPeakHeights[kPeakCount] = {
@@ -373,19 +384,20 @@ const uint8_t kPeakHeights[kPeakCount] = {
 };
 
 struct MountainLayer {
-    int     baseY;
-    int     spacing;
-    int     ampScale;
-    int     pxPerSec;
+    int     baseY;        // y of valleys (peaks rise above this)
+    int     spacing;      // average px between peaks
+    int     ampScale;     // 256 = 1.0 peak height
+    int     pxPerSec;     // horizontal scroll
     uint8_t color;
 };
 
-// Layer positions tuned for 320x240 (vs 320x200 in cabal). Preserves
-// the depth/parallax read while filling the additional 40 px of height.
+// Layer baselines tuned for 320x240. Highest far-mountain peak lands
+// around y=120 — comfortably below the title (y=44..76) and footer
+// (y=80..108) so the text always reads against clean sky.
 const MountainLayer kLayers[3] = {
-    { 132, 38, 200,  18, kColMtnFar  },
-    { 165, 30, 230,  52, kColMtnMid  },
-    { 198, 22, 256, 130, kColMtnNear },
+    { 168, 38, 200,  18, kColMtnFar  },
+    { 192, 30, 230,  52, kColMtnMid  },
+    { 216, 22, 256, 130, kColMtnNear },
 };
 
 inline int peakHeightAtFixed(const MountainLayer &L, int vxFixed) {
@@ -402,13 +414,11 @@ inline int peakHeightAtFixed(const MountainLayer &L, int vxFixed) {
 
     int hFixed;
     if (local < halfFixed) {
-        hFixed = ((peak << 8) * local) /
-                 (halfFixed > 0 ? halfFixed : 1);
+        hFixed = ((peak << 8) * local) / (halfFixed > 0 ? halfFixed : 1);
     } else {
         const int t = local - halfFixed;
         hFixed = (peak << 8) -
-                 ((peak << 8) * t) /
-                 (halfFixed > 0 ? halfFixed : 1);
+                 ((peak << 8) * t) / (halfFixed > 0 ? halfFixed : 1);
     }
     return (hFixed * L.ampScale) >> 8;
 }
@@ -427,10 +437,281 @@ void drawMountains(uint8_t *fb, uint32_t elapsedMs) {
             const int thr  = kBayer4[x & 3][phaseY] * 17;
             const int bump = (frac > thr) ? 1 : 0;
             int top = L.baseY - (hInt + bump);
-            if (top < 0)         top = 0;
-            if (top > kScreenH)  top = kScreenH;
+            if (top < 0)        top = 0;
+            if (top > kScreenH) top = kScreenH;
             vlineFromY(fb, x, top, kScreenH, L.color);
         }
+    }
+}
+
+// ---- Foreground tree silhouettes ----------------------------------
+//
+// Simple flat-color silhouette palms in the foreground band, drawn AFTER
+// the mountains so they appear on top. No shading, no fronds carved out
+// — just trunk line + small triangular crown, all rendered in
+// kColShadow so they read as the darkest layer in the frame. Scroll a
+// touch slower than the front mountain so the parallax stack reads
+// (sky, far/mid/near mountains, then trees a hair behind near).
+
+struct PalmTree {
+    int baseX;       // virtual world x at t=0
+    int trunkH;      // height of the bare trunk
+    int crownR;      // half-width of the spiky crown
+};
+
+constexpr int kPalmCount = 7;
+const PalmTree kPalms[kPalmCount] = {
+    {   0, 26, 10 },
+    {  85, 22,  9 },
+    { 170, 30, 12 },
+    { 240, 24, 10 },
+    { 320, 28, 11 },
+    { 400, 22,  9 },
+    { 470, 26, 10 },
+};
+
+constexpr int kPalmWorldW   = 540;   // wrap distance for the row
+constexpr int kPalmPxPerSec = 110;   // scroll speed (slightly < near mountain)
+constexpr int kPalmBaseY    = 218;   // foot y for all palms (in the grass)
+
+// Draw one stylised palm silhouette: a 2-px trunk and a 5-stroke crown
+// reaching outward and slightly upward, all in kColShadow.
+void drawPalm(uint8_t *fb, int cx, int footY, int trunkH, int crownR) {
+    // Trunk — vertical 2-px line. Slight rightward lean every other
+    // pixel so it doesn't look like a power-line pole.
+    const int trunkTop = footY - trunkH;
+    for (int dy = 0; dy < trunkH; ++dy) {
+        const int py = trunkTop + dy;
+        const int lean = (dy >> 2) & 1;     // 0 / 1 alternating in 4-px bands
+        for (int dx = 0; dx < 2; ++dx) {
+            putPixel(fb, cx + dx + lean, py, kColShadow);
+        }
+    }
+
+    // Crown — five fronds emanating from the trunk top, drawn as
+    // line strokes. Each frond reaches a different (dx,dy) endpoint;
+    // the strokes are integer DDA so the silhouette stays crisp.
+    const int cy = trunkTop;
+    const int frondsX[5] = { -crownR, -crownR + 2,        0, crownR - 2,  crownR };
+    const int frondsY[5] = {       1,        -crownR / 2, -crownR + 1, -crownR / 2, 1 };
+
+    for (int f = 0; f < 5; ++f) {
+        const int ex = cx + frondsX[f];
+        const int ey = cy + frondsY[f];
+        // Bresenham-ish: short strokes so we just walk the longer
+        // axis. Frond span max ~ crownR < 16, so this loop is tiny.
+        const int dx = ex - cx;
+        const int dy = ey - cy;
+        const int steps = (abs(dx) > abs(dy) ? abs(dx) : abs(dy));
+        if (steps == 0) continue;
+        for (int s = 0; s <= steps; ++s) {
+            const int x = cx + dx * s / steps;
+            const int y = cy + dy * s / steps;
+            putPixel(fb, x,     y,     kColShadow);
+            putPixel(fb, x + 1, y,     kColShadow);
+        }
+    }
+}
+
+void drawPalms(uint8_t *fb, uint32_t elapsedMs) {
+    const int scrollPx = (int)((int64_t)elapsedMs * kPalmPxPerSec / 1000);
+    for (int t = 0; t < kPalmCount; ++t) {
+        const PalmTree &p = kPalms[t];
+        int worldX = p.baseX - scrollPx;
+        worldX %= kPalmWorldW;
+        if (worldX < 0) worldX += kPalmWorldW;
+        // Render two copies for continuity at the wrap seam.
+        for (int copy = 0; copy < 2; ++copy) {
+            const int cx = worldX - copy * kPalmWorldW;
+            if (cx + p.crownR < 0)         continue;
+            if (cx - p.crownR >= kScreenW) continue;
+            drawPalm(fb, cx, kPalmBaseY, p.trunkH, p.crownR);
+        }
+    }
+}
+
+// ---- Helicopters --------------------------------------------------
+//
+// Up to a few helicopters cross the sky at any one time. Each spawns
+// with a random-ish altitude, direction, and speed; the spawn cadence
+// is roughly one every 3..5 seconds so the sky never feels overrun.
+// Drawn AFTER the mountains and palms but BEFORE the title and footer
+// so the typography always reads cleanly on top.
+//
+// Body shape is a small flat-color silhouette in kColShadow (matches
+// the palms) — fuselage + tail boom + skids + tail rotor. The main
+// rotor is animated by switching between two stroke patterns each
+// frame so the eye reads it as spinning blur instead of a static stick.
+//
+// State is kept in static arrays inside drawHelicopters() so the
+// caller doesn't need to thread anything through. Spawn timing is
+// driven off elapsedMs (the same wall-clock that powers the rest of
+// the welcome animation).
+
+constexpr int kMaxHelicopters = 4;
+
+struct Helicopter {
+    bool     alive;
+    int      x;          // current x position (centre of fuselage)
+    int      y;          // current y position (top of fuselage)
+    int      vx;         // px/sec, sign = direction (positive = rightward)
+    uint16_t bodyW;      // fuselage width in px
+    uint8_t  scale;      // 1 = small/distant, 2 = closer/larger
+    uint32_t lastUpdateMs;
+};
+
+// Tiny PRNG so spawn details look varied without being identical run
+// to run. xorshift32 — fits in a register, no warmup needed.
+struct XorShift32 {
+    uint32_t state;
+    uint32_t next() {
+        uint32_t x = state;
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        state = x ? x : 0x9E3779B9u;
+        return state;
+    }
+};
+
+// Draw the helicopter silhouette. (cx,cy) is the centre of the cabin.
+// Body is roughly:
+//
+//   ====+----   <- main rotor (animated)
+//      | |
+//   .--+-+----  <- cabin + tail boom
+//   |     |
+//   '-----'   <- skids
+//
+// The whole thing is silhouetted in kColShadow.
+void drawHelicopter(uint8_t *fb, int cx, int cy, int dir, int scale,
+                    uint32_t elapsedMs) {
+    const auto pix = [&](int x, int y) { putPixel(fb, x, y, kColShadow); };
+    const auto hl = [&](int x0, int x1, int y) {
+        if (x0 > x1) { int t = x0; x0 = x1; x1 = t; }
+        for (int x = x0; x <= x1; ++x) putPixel(fb, x, y, kColShadow);
+    };
+    const auto vl = [&](int x, int y0, int y1) {
+        if (y0 > y1) { int t = y0; y0 = y1; y1 = t; }
+        for (int y = y0; y <= y1; ++y) putPixel(fb, x, y, kColShadow);
+    };
+
+    const int s = scale;
+    const int cabinW = 5 * s;
+    const int cabinH = 3 * s;
+    const int tailL  = 7 * s;
+    // Cabin (filled rect).
+    for (int dy = 0; dy < cabinH; ++dy) {
+        hl(cx - cabinW / 2, cx + cabinW / 2, cy + dy);
+    }
+    // Cockpit nose — one extra pixel poking forward in the flight
+    // direction so we can read which way it's heading.
+    {
+        const int noseX = (dir > 0) ? (cx + cabinW / 2 + 1)
+                                    : (cx - cabinW / 2 - 1);
+        for (int dy = s; dy < cabinH; ++dy) {
+            pix(noseX, cy + dy);
+        }
+    }
+    // Tail boom — narrow horizontal stick out the rear.
+    const int tailDir = (dir > 0) ? -1 : 1;
+    const int tailY = cy + cabinH / 2;
+    for (int i = 1; i <= tailL; ++i) {
+        const int tx = cx + tailDir * (cabinW / 2 + i);
+        pix(tx, tailY);
+        if (s > 1) pix(tx, tailY + 1);
+    }
+    // Tail fin / rotor stub at the very end.
+    const int finX = cx + tailDir * (cabinW / 2 + tailL);
+    vl(finX, tailY - 2 * s, tailY + s);
+    // Skids — short horizontal lines under the cabin connected by
+    // little verticals.
+    const int skidY = cy + cabinH + s;
+    hl(cx - cabinW / 2 - s, cx + cabinW / 2 + s, skidY);
+    vl(cx - cabinW / 2,     cy + cabinH, skidY);
+    vl(cx + cabinW / 2,     cy + cabinH, skidY);
+    // Rotor mast.
+    vl(cx, cy - s - 1, cy);
+    // Main rotor — two stroke patterns alternating each ~80 ms so the
+    // blade reads as a spinning blur. Stroke A is a solid horizontal
+    // line; stroke B is two staggered halves with a 1-px vertical
+    // offset, suggesting motion. Phase derived from elapsedMs so
+    // rotors all spin at the same rate.
+    const int rotorY = cy - s - 1;
+    const int rotorR = cabinW + 2 * s;
+    const bool altPhase = ((elapsedMs / 80) & 1) != 0;
+    if (!altPhase) {
+        hl(cx - rotorR, cx + rotorR, rotorY);
+    } else {
+        hl(cx - rotorR,         cx - 1,           rotorY - 1);
+        hl(cx + 1,               cx + rotorR,      rotorY + 1);
+    }
+}
+
+void drawHelicopters(uint8_t *fb, uint32_t elapsedMs) {
+    static Helicopter heli[kMaxHelicopters] = {};
+    static uint32_t lastSpawnMs   = 0;
+    static uint32_t nextSpawnGap  = 800;     // 0.8 s after entry
+    static uint32_t lastFrameMs   = 0;
+    static XorShift32 rng = { 0xACE1u };
+
+    // Per-frame dt for movement integration. Clamp wide gaps so a
+    // suspended welcome (debugger pause, etc.) doesn't teleport
+    // helicopters across the screen on resume.
+    uint32_t dtMs = (lastFrameMs == 0) ? 0 : (elapsedMs - lastFrameMs);
+    if (dtMs > 64) dtMs = 64;
+    lastFrameMs = elapsedMs;
+
+    // Spawn a new helicopter when the gap has elapsed AND we have a
+    // free slot.
+    if (elapsedMs - lastSpawnMs >= nextSpawnGap) {
+        for (int i = 0; i < kMaxHelicopters; ++i) {
+            if (heli[i].alive) continue;
+            Helicopter &h = heli[i];
+            const uint32_t r = rng.next();
+            // 50/50 left↔right direction.
+            const bool fromLeft = (r & 1) != 0;
+            // Vertical band: clear of mountains (y<120) and clear of
+            // the upper screen edge (y>16).
+            const int yMin = 16;
+            const int yMax = 110;
+            h.y      = yMin + (int)((r >> 1) % (uint32_t)(yMax - yMin));
+            // Speeds: 40..90 px/sec for distant choppers, 70..120 for
+            // closer ones — picked from r so each spawn looks
+            // different.
+            const int closer = ((r >> 16) & 3) > 1;   // ~50/50
+            h.scale = closer ? 2 : 1;
+            const int speedBase = closer ? 70 : 40;
+            const int speedSpan = closer ? 50 : 50;
+            const int speed = speedBase + (int)((r >> 8) % (uint32_t)speedSpan);
+            const int bodyHalf = (5 * h.scale) / 2 + (7 * h.scale) + 2 * h.scale;
+            h.bodyW = (uint16_t)(2 * bodyHalf);
+            if (fromLeft) {
+                h.x  = -bodyHalf;
+                h.vx = speed;
+            } else {
+                h.x  = kScreenW + bodyHalf;
+                h.vx = -speed;
+            }
+            h.alive = true;
+            h.lastUpdateMs = elapsedMs;
+            lastSpawnMs = elapsedMs;
+            // Next spawn 1.8..4.0 s out.
+            nextSpawnGap = 1800 + ((r >> 24) % 2200u);
+            break;
+        }
+    }
+
+    // Update + render.
+    for (int i = 0; i < kMaxHelicopters; ++i) {
+        Helicopter &h = heli[i];
+        if (!h.alive) continue;
+        // Move.
+        h.x += (int)((int64_t)h.vx * (int)dtMs / 1000);
+        // Cull when fully off-screen on the exit side.
+        if (h.vx > 0 && h.x - h.bodyW / 2 > kScreenW) { h.alive = false; continue; }
+        if (h.vx < 0 && h.x + h.bodyW / 2 < 0)        { h.alive = false; continue; }
+        drawHelicopter(fb, h.x, h.y, h.vx, h.scale, elapsedMs);
     }
 }
 
@@ -582,9 +863,13 @@ void drawFooter(uint8_t *fb) {
         drawText(fb, x,     y,     s, color);
     };
 
-    centered(vline,  108, kColTitle0);
-    centered(byline, 122, kColTitle0 + 2);
-    centered(url,    136, kColTitle0 + 2);
+    // Footer sits below the title in the upper sky band so it stays on
+    // a dark slate-blue background and doesn't fight the wobbly
+    // coastline + grass dither below. The brick-red coastline sweeps
+    // through ~y=112..148, so we keep all three lines above y=108.
+    centered(vline,   80, kColTitle0);
+    centered(byline,  90, kColTitle0 + 2);
+    centered(url,    100, kColTitle0 + 2);
 }
 
 // ---- Input drain --------------------------------------------------
@@ -853,6 +1138,8 @@ extern "C" void frank_fodder_show_welcome(uint32_t timeoutMs) {
 
         drawSky(fb);
         drawMountains(fb, elapsed);
+        drawPalms(fb, elapsed);
+        drawHelicopters(fb, elapsed);
 
         if (inIntro || (inOutro && outroT >= kOutroFallStart)) {
             drawTitleFalling(fb, titleYOffset);
