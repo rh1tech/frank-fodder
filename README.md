@@ -198,10 +198,8 @@ This project builds on a long chain of open-source work. frank-fodder is the RP2
 | [Open Fodder](https://github.com/OpenFodder/openfodder) | Roman Hargrave and Open Fodder contributors | GPL-3.0 | Cannon Fodder game engine, Amiga + PC data backends, scripting, sprites, maps |
 | Cannon Fodder | Sensible Software / Virgin Interactive | © 1993 | Original game design and assets (data files **not** redistributed) |
 | [pico-spec](https://github.com/DnCraptor/pico-spec) | DnCraptor | GPL-3.0 | PIO HDMI driver foundation |
-| [murmapple](https://github.com/rh1tech/murmapple) | Mikhail Matveev | GPL-3.0 | HDMI driver layout, framebuffer placement, IRQ scanline copy pattern |
 | [FatFS](http://elm-chan.org/fsw/ff/) | ChaN | Custom permissive | FAT32 filesystem for SD card |
 | [pico_fatfs_test](https://github.com/elehobica/pico_fatfs_test) | Elehobica | BSD-2-Clause | SD card PIO-SPI driver |
-| PS/2 driver (PIO) | Mikhail Matveev | GPL-2.0 | Unified PS/2 keyboard + mouse driver |
 | [TinyUSB](https://github.com/hathach/tinyusb) | Ha Thach | MIT | USB HID host driver (when `USB_HID=1`) |
 | [dlmalloc](http://gee.cs.oswego.edu/dl/html/malloc.html) | Doug Lea | CC0 / Public Domain | PSRAM-backed heap allocator |
 | [MicroPather](http://www.grinninglizard.com/MicroPather/) | Lee Thomason | Zlib-style | Pathfinding (used by Open Fodder) |
