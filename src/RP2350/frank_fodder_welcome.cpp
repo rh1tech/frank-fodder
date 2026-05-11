@@ -1,6 +1,12 @@
 /*
  * frank_fodder_welcome.cpp - Cold-boot welcome screen for frank-fodder
  *
+ * Copyright (c) 2026 Mikhail Matveev <xtreme@rh1.tech>
+ * https://github.com/rh1tech/frank-fodder
+ *
+ * Licensed under the GNU General Public License v3.0 or later.
+ * See LICENSE for the full license text.
+ *
  * Ported from frank-quest's welcome screen (project-cabal port). Adapted
  * to talk directly to the RP2350 HDMI + PS/2 drivers instead of the
  * ScummVM/Cabal OSystem backend, since frank-fodder doesn't have one.

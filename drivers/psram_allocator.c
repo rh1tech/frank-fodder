@@ -1,3 +1,13 @@
+/*
+ * frank-fodder — Cannon Fodder port for Raspberry Pi Pico 2 (RP2350)
+ *
+ * Copyright (c) 2026 Mikhail Matveev <xtreme@rh1.tech>
+ * https://github.com/rh1tech/frank-fodder
+ *
+ * Licensed under the GNU General Public License v3.0 or later.
+ * See LICENSE for the full license text.
+ */
+
 // PSRAM allocator — now delegates to dlmalloc mspace in psram_heap.c
 // This file only provides legacy compatibility stubs and utility functions.
 #include "psram_allocator.h"

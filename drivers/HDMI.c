@@ -1,4 +1,14 @@
 /*
+ * frank-fodder — Cannon Fodder port for Raspberry Pi Pico 2 (RP2350)
+ *
+ * Copyright (c) 2026 Mikhail Matveev <xtreme@rh1.tech>
+ * https://github.com/rh1tech/frank-fodder
+ *
+ * Licensed under the GNU General Public License v3.0 or later.
+ * See LICENSE for the full license text.
+ */
+
+/*
  * HDMI driver — replicated 1-to-1 from murmapple's drivers/HDMI.c.
  * The only adaptation is the IRQ scanline copy, because frank-fodder's
  * framebuffer is 8 bits-per-pixel (one palette index per byte), whereas

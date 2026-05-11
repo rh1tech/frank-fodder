@@ -1,3 +1,13 @@
+#
+# frank-fodder — Cannon Fodder port for Raspberry Pi Pico 2 (RP2350)
+#
+# Copyright (c) 2026 Mikhail Matveev <xtreme@rh1.tech>
+# https://github.com/rh1tech/frank-fodder
+#
+# Licensed under the GNU General Public License v3.0 or later.
+# See LICENSE for the full license text.
+#
+
 add_library(audio_driver STATIC
     ${CMAKE_CURRENT_LIST_DIR}/audio.c
 )

@@ -1,6 +1,11 @@
 /*
  * I2S Audio Driver (PIO1 + DMA ping-pong)
- * Based on FRANK OS audio driver by Mikhail Matveev
+ *
+ * Copyright (c) 2026 Mikhail Matveev <xtreme@rh1.tech>
+ * https://github.com/rh1tech/frank-fodder
+ *
+ * Licensed under the GNU General Public License v3.0 or later.
+ * See LICENSE for the full license text.
  *
  * Uses two DMA channels in ping-pong configuration:
  * - Channel A plays buffer 0, then triggers channel B
