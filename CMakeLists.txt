@@ -63,7 +63,15 @@ set(PICO_CXX_ENABLE_RTTI 1)
 
 file(READ "${CMAKE_CURRENT_LIST_DIR}/version.txt" FRANKFODDER_VERSION_RAW)
 string(STRIP "${FRANKFODDER_VERSION_RAW}" FRANKFODDER_VERSION_RAW)
-string(REGEX REPLACE "[ \t]+" "." FRANKFODDER_VERSION "${FRANKFODDER_VERSION_RAW}")
+string(REGEX REPLACE "[ \t]+" ";" FRANKFODDER_VERSION_PARTS "${FRANKFODDER_VERSION_RAW}")
+list(GET FRANKFODDER_VERSION_PARTS 0 FRANKFODDER_VERSION_MAJOR)
+list(GET FRANKFODDER_VERSION_PARTS 1 FRANKFODDER_VERSION_MINOR)
+# Zero-pad minor to two digits, e.g. "1 0" -> "1.00", "1 12" -> "1.12"
+if(FRANKFODDER_VERSION_MINOR LESS 10)
+    set(FRANKFODDER_VERSION "${FRANKFODDER_VERSION_MAJOR}.0${FRANKFODDER_VERSION_MINOR}")
+else()
+    set(FRANKFODDER_VERSION "${FRANKFODDER_VERSION_MAJOR}.${FRANKFODDER_VERSION_MINOR}")
+endif()
 
 pico_sdk_init()
 
@@ -81,7 +89,8 @@ else()
     set(GIT_VERSION "unknown")
 endif()
 file(WRITE "${CMAKE_CURRENT_SOURCE_DIR}/src/gitver.hpp"
-    "static const char* gitversion = \"${GIT_VERSION}\";\n")
+    "static const char* gitversion = \"${GIT_VERSION}\";\n"
+    "static const char* frankfodderVersion = \"${FRANKFODDER_VERSION}\";\n")
 
 # Subdirectories for drivers
 add_subdirectory(src/fatfs)
