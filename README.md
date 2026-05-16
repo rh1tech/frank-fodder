@@ -4,6 +4,27 @@ Official page: **[frank.rh1.tech](https://frank.rh1.tech/)** — hub for all FRA
 
 FRANK Fodder is the [Cannon Fodder](https://en.wikipedia.org/wiki/Cannon_Fodder) port for Raspberry Pi Pico 2 (RP2350) — runs on FRANK boards with HDMI output, SD card asset loading, PS/2 keyboard + mouse, and optional USB HID host. Based on [Open Fodder](https://github.com/OpenFodder/openfodder) by Roman Hargrave, with the Amiga and PC data backends preserved and the SDL/scripting layers replaced by an RP2350 platform layer.
 
+This game is not in any way endorsed by the ROYAL BRITISH LEGION :-D
+
+## Screenshots
+
+<p align="center">
+  <img src="screenshots/screen1.png" width="45%" alt="FRANK Fodder screen 1" />
+  <img src="screenshots/screen2.png" width="45%" alt="FRANK Fodder screen 2" />
+</p>
+<p align="center">
+  <img src="screenshots/screen3.png" width="45%" alt="FRANK Fodder screen 3" />
+  <img src="screenshots/screen4.png" width="45%" alt="FRANK Fodder screen 4" />
+</p>
+<p align="center">
+  <img src="screenshots/screen5.png" width="45%" alt="FRANK Fodder screen 5" />
+  <img src="screenshots/screen6.png" width="45%" alt="FRANK Fodder screen 6" />
+</p>
+<p align="center">
+  <img src="screenshots/screen7.png" width="45%" alt="FRANK Fodder screen 7" />
+  <img src="screenshots/screen8.png" width="45%" alt="FRANK Fodder screen 8" />
+</p>
+
 ## Supported Platforms
 
 frank-fodder supports two RP2350 hardware variants. Pin assignments are selected at build time via `BOARD_VARIANT=M1|M2`.

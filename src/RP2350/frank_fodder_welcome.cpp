@@ -796,8 +796,7 @@ const char *kTickerMsg =
     "MADE WITH SOME MAGIC AND WHISTLES BY MIKHAIL MATVEEV IN 2026 * "
     "COPY THE GAME DATA TO \"FODDER\" DIR ON MICROSD CARD, "
     "INSERT INTO YOUR BOARD AND REBOOT * "
-    "GREETINGS TO MURMULATOR COMMUNITY * "
-    "DNCRAPTOR, THANK YOU FOR THE HDMI DRIVER :)";
+    "GREETINGS TO MURMULATOR COMMUNITY";
 
 constexpr int kTickerScale     = 2;
 constexpr int kTickerCharW     = kFontCellW * kTickerScale;   // 12
@@ -857,7 +856,7 @@ uint32_t tickerDurationMs() {
 void drawFooter(uint8_t *fb) {
     char vline[40];
     snprintf(vline, sizeof(vline), "VERSION %s",
-             gitversion[0] ? gitversion : "DEV");
+             frankfodderVersion[0] ? frankfodderVersion : "DEV");
 
     const char *url    = "github.com/rh1tech/frank-fodder";
     const char *byline = "(c) 2026 Mikhail Matveev";
