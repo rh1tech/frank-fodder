@@ -21,6 +21,9 @@
  */
 
 #include "stdafx.hpp"
+#ifdef OPENFODDER_RP2350
+[[noreturn]] void fo_no_data();
+#endif
 
 #ifdef WIN32
 #include <windows.h>
@@ -388,6 +391,9 @@ int16 cFodder::Phase_Cycle()
 void cFodder::Phase_Paused()
 {
     Draw_Phase_Paused();
+#ifdef OPENFODDER_RP2350
+    Paused_Text();
+#endif
 
     while (mPhase_Paused)
     {
@@ -397,7 +403,9 @@ void cFodder::Phase_Paused()
         // Draw background with faded palette, then overlay text using its own palette.
         mSurface->draw();
         mSurface2->draw();
+#ifndef OPENFODDER_RP2350
         mSurface->mergeSurfaceBuffer(mSurface2);
+#endif
 
         mWindow->RenderAt(mSurface);
         mWindow->FrameEnd();
@@ -547,6 +555,7 @@ int16 cFodder::Phase_Loop()
     return result;
 }
 
+#ifndef OPENFODDER_RP2350 // src/fw/fo_engine.cpp
 void cFodder::Video_Sleep(cSurface *pSurface, const bool pShrink, const bool pVsync)
 {
     mVideo_Ticked = false;
@@ -569,14 +578,7 @@ void cFodder::Video_Sleep(cSurface *pSurface, const bool pShrink, const bool pVs
             {
                 Video_SurfaceRender(false, true, pSurface, false);
             }
-            // Restore on RP2350 is opt-in per screen via Recruit/Briefing
-            // interrupt callbacks. A blanket Restore here regresses the
-            // campaign-select background (its Save() snapshot includes the
-            // menu chrome but its draw loop assumes the background isn't
-            // wiped between frames).
-#ifndef OPENFODDER_RP2350
             mSurface->Restore();
-#endif
         }
     }
 
@@ -602,12 +604,6 @@ void cFodder::Video_Sleep(cSurface *pSurface, const bool pShrink, const bool pVs
  */
 void HOT_FUNC cFodder::Interrupt_Redraw()
 {
-#ifdef OPENFODDER_RP2350
-    extern uint32_t time_us_32(void);
-    static uint32_t a_phase = 0, a_cb = 0, a_map = 0, a_spr = 0, a_side = 0, a_cur = 0;
-    static int n = 0;
-    uint32_t t0 = time_us_32();
-#endif
     {
         std::lock_guard<std::mutex> lock(mSurfaceMtx);
 
@@ -622,16 +618,10 @@ void HOT_FUNC cFodder::Interrupt_Redraw()
             mGame_Data.mDemoRecorded.Tick();
 
         Phase_Loop_Interrupt();
-#ifdef OPENFODDER_RP2350
-        uint32_t t1 = time_us_32(); a_phase += (t1 - t0);
-#endif
 
         if (mInterruptCallback)
         {
             mInterruptCallback();
-#ifdef OPENFODDER_RP2350
-            uint32_t t2 = time_us_32(); a_cb += (t2 - t1);
-#endif
         }
         else
         {
@@ -641,44 +631,14 @@ void HOT_FUNC cFodder::Interrupt_Redraw()
                 {
                     mGraphics->MapTiles_Draw();
                 }
-#ifdef OPENFODDER_RP2350
-                uint32_t t2 = time_us_32(); a_map += (t2 - t1);
-#endif
                 Sprites_Draw();
-#ifdef OPENFODDER_RP2350
-                uint32_t t3 = time_us_32(); a_spr += (t3 - t2);
-#endif
                 mGraphics->Sidebar_Copy_To_Surface(0, mSurface);
-#ifdef OPENFODDER_RP2350
-                uint32_t t4 = time_us_32(); a_side += (t4 - t3);
-#endif
                 Mouse_DrawCursor();
-#ifdef OPENFODDER_RP2350
-                uint32_t t5 = time_us_32(); a_cur += (t5 - t4);
-#endif
             }
         }
         mVideo_Done = false;
         mVideo_Ticked = true;
     }
-#ifdef OPENFODDER_RP2350
-    // Per-second [ir] timing dump kept compiled out by default. Define
-    // OPENFODDER_RP2350_PROFILE_IR to re-enable when investigating frame
-    // budget regressions.
-#ifdef OPENFODDER_RP2350_PROFILE_IR
-    if (++n >= 60) {
-        printf("[ir] phase=%lu cb=%lu map=%lu spr=%lu side=%lu cur=%lu (us/60)\n",
-               (unsigned long)a_phase, (unsigned long)a_cb,
-               (unsigned long)a_map, (unsigned long)a_spr,
-               (unsigned long)a_side, (unsigned long)a_cur);
-        a_phase = a_cb = a_map = a_spr = a_side = a_cur = 0;
-        n = 0;
-    }
-#else
-    (void)n; (void)a_phase; (void)a_cb;
-    (void)a_map; (void)a_spr; (void)a_side; (void)a_cur;
-#endif
-#endif
 }
 
 /**
@@ -710,6 +670,8 @@ void cFodder::Interrupt_Sim()
         }
     }
 }
+
+#endif // !OPENFODDER_RP2350
 
 #ifdef EMSCRIPTEN
 void cFodder::Interrupt_Sim_Tick()
@@ -1746,7 +1708,21 @@ void cFodder::Mission_Sprites_Handle()
     MapTile_UpdateFromCamera();
 
     Map_Destroy_Tiles();
+#ifdef OPENFODDER_RP2350
+    // the draw into a surface nobody sees, down to what it does besides
+    for (auto &Sprite : mSprite_DrawList_Final)
+    {
+        if (!Sprite->mPendingDestroy)
+            continue;
+        Sprite->mPendingDestroy = 0;
+        Sprite->mPosX = -32768;
+        mSprite_SpareUsed = 0;
+        mSprite_SpareUsed2 = 0;
+    }
+    Smooth_Sprites();
+#else
     Sprites_Draw(mSurfaceFinal);
+#endif
 }
 
 void cFodder::Phase_Goals_Check()
@@ -2031,7 +2007,17 @@ void cFodder::Phase_Map_Overview_Show()
     mVideo_Draw_PaletteIndex = 0xF0;
 
     mGraphics->PaletteSetOverview();
+#ifdef OPENFODDER_RP2350
+    // the marker's rows kept, not a second copy of the whole map
+    const size_t mapWidth = mSurfaceMapOverview->GetWidth(), mapHeight = mSurfaceMapOverview->GetHeight();
+    const size_t bandTop = std::min((size_t)mVideo_Draw_PosY, mapHeight), bandEnd = std::min(bandTop + 48, mapHeight);
+    uint8 *const band = mSurfaceMapOverview->GetSurfaceBuffer() + bandTop * mapWidth;
+    const std::vector<uint8> bandSaved(band, band + (bandEnd - bandTop) * mapWidth);
+    const auto Unmark = [&]() { memcpy(band, bandSaved.data(), bandSaved.size()); };
+#else
     mSurfaceMapOverview->Save();
+    const auto Unmark = [&]() { mSurfaceMapOverview->Restore(); };
+#endif
     mGraphics->SetImage(mSurfaceMapOverview);
 
     do
@@ -2052,7 +2038,7 @@ void cFodder::Phase_Map_Overview_Show()
                 mGraphics->Video_Draw_8();
             }
             else
-                mSurfaceMapOverview->Restore();
+                Unmark();
         }
 
         if (mPhase_Aborted)
@@ -2061,7 +2047,7 @@ void cFodder::Phase_Map_Overview_Show()
 
     } while (Mouse_Button_Left_Toggled() < 0);
 
-    mSurfaceMapOverview->Restore();
+    Unmark();
     mGraphics->SetImageOriginal();
 
     mPhase_Aborted = false;
@@ -2071,6 +2057,23 @@ void cFodder::Phase_Map_Overview_Show()
 
 void cFodder::eventProcess(const cEvent &pEvent)
 {
+#ifdef OPENFODDER_RP2350
+    // events come more often than the game reads them: the way adds up
+    const cPosition Moved = mMouse_EventLastPositionRelative;
+    struct sAdd
+    {
+        cPosition &mTo;
+        const cPosition mWas;
+        const bool mMouse;
+        ~sAdd()
+        {
+            if (mMouse)
+                mTo = cPosition(mTo.mX + mWas.mX, mTo.mY + mWas.mY);
+        }
+    } Add = {mMouse_EventLastPositionRelative, Moved,
+             pEvent.mType == eEvent_MouseMove || pEvent.mType == eEvent_MouseLeftDown || pEvent.mType == eEvent_MouseLeftUp ||
+                 pEvent.mType == eEvent_MouseRightDown || pEvent.mType == eEvent_MouseRightUp};
+#endif
     switch (pEvent.mType)
     {
 
@@ -2379,8 +2382,6 @@ void cFodder::VersionSwitch(const sGameVersion *pVersion)
     if (mVersionCurrent == pVersion)
         return;
 
-    printf("[verswitch] switching to ver=%p plat=%d game=%d rel=%d\n",
-           (void*)pVersion, (int)pVersion->mPlatform, (int)pVersion->mGame, (int)pVersion->mRelease);
 
     Image_FadeOut();
 
@@ -2408,9 +2409,6 @@ void cFodder::VersionSwitch(const sGameVersion *pVersion)
         exit(1);
     }
 
-    printf("[verswitch] res=%p gfx=%p snd=%p\n",
-           (void*)mResources.get(), (void*)mGraphics.get(), (void*)mSound.get());
-    printf("[verswitch] dataPath=%s\n", mVersionCurrent->getDataPath().c_str());
 
     mGUI_Select_File_ShownItems = PLATFORM_BASED(4, 5);
 
@@ -2419,7 +2417,6 @@ void cFodder::VersionSwitch(const sGameVersion *pVersion)
     mGraphics->Load_Sprite_Font();
     mGraphics->Load_Hill_Data();
     mGraphics->Load_pStuff();
-    printf("[verswitch] loads done\n");
 
     if (mPhase_In_Progress)
     {
@@ -2585,6 +2582,9 @@ int32 cFodder::getMapVisibleHeightPixels() const
 
 void cFodder::DataNotFound()
 {
+#ifdef OPENFODDER_RP2350
+    fo_no_data();
+#endif
     g_Debugger->Error("No game data could be found, including the demos, have you installed the data pack?");
 
     g_Debugger->Error("We are looking for the 'Data' directory in: ");
@@ -2608,10 +2608,6 @@ void cFodder::Prepare(std::shared_ptr<sFodderParameters> pParams)
     if (!g_ResourceMan->isDataAvailable())
         DataNotFound();
 
-#ifdef OPENFODDER_RP2350
-    printf("[prepare] Data found, initialising window...\n"); fflush(stdout);
-#endif
-
     mWindow->InitWindow("Open Fodder");
     mWindow->SetWindowSize((int)mParams->mWindowScale);
 
@@ -2631,12 +2627,12 @@ void cFodder::Prepare(std::shared_ptr<sFodderParameters> pParams)
 
     mSurface = new cSurface(getSurfaceSize());
     mSurface2 = new cSurface(getSurfaceSize());
-    mSurfaceFinal = new cSurface(getSurfaceSize());
-    mSurfaceRecruit = new cSurface(getSurfaceSize());
-
 #ifdef OPENFODDER_RP2350
-    printf("[prepare] Surfaces ready, clearing sprites...\n"); fflush(stdout);
+    mSurfaceFinal = nullptr; // only drawn into
+#else
+    mSurfaceFinal = new cSurface(getSurfaceSize());
 #endif
+    mSurfaceRecruit = new cSurface(getSurfaceSize());
 
     Sprite_Clear_All();
 
@@ -3035,6 +3031,14 @@ void cFodder::Game_Save_Wrapper()
     Game_Save();
 }
 
+#ifdef OPENFODDER_RP2350
+void cFodder::GUI_Button_Save_Accept()
+{
+    if (mInput.size())
+        mGUI_SaveLoadAction = 2;
+}
+#endif
+
 void cFodder::Game_Save()
 {
     mInput.clear();
@@ -3047,6 +3051,14 @@ void cFodder::Game_Save()
 
     GUI_Button_Draw("EXIT", 0xA0);
     GUI_Button_Setup(&cFodder::GUI_Button_Load_Exit);
+
+#ifdef OPENFODDER_RP2350
+    // a name to begin with, and a button to take it: a gamepad has no letters
+    mInput = "MISSION " + std::to_string(mGame_Data.mMission_Number);
+    mInput_Suggested = true;
+    GUI_Button_Draw("SAVE", 0x80);
+    GUI_Button_Setup(&cFodder::GUI_Button_Save_Accept);
+#endif
 
     mGUI_Select_File_String_Input_Callback = &cFodder::String_Input_Print;
     GUI_Select_File_Loop(true);
@@ -3650,31 +3662,14 @@ Start:;
     mVersionDefault = 0;
     mVersionCurrent = 0;
 
-    printf("[start] VersionSwitch...\n");
-    {
-        auto avail = g_ResourceMan->GetAvailable();
-        printf("[start] Available versions: %d\n", (int)avail.size());
-        for (auto* v : avail) {
-            printf("[start]   ver=%p plat=%d game=%d rel=%d\n",
-                   (void*)v, (int)v->mPlatform, (int)v->mGame, (int)v->mRelease);
-        }
-        auto* retail = mVersions->GetRetail(mParams->mDefaultPlatform, mParams->mDefaultGame);
-        printf("[start] GetRetail(%d,%d) = %p\n",
-               (int)mParams->mDefaultPlatform, (int)mParams->mDefaultGame, (void*)retail);
-    }
     VersionSwitch(mVersions->GetRetail(mParams->mDefaultPlatform, mParams->mDefaultGame));
-    printf("[start] VersionSwitch done, ver=%p\n", (void*)mVersionCurrent);
 
     if (!mVersionCurrent)
     {
-        printf("[start] ver NULL, trying GetDemo...\n");
-        auto* demo = mVersions->GetDemo();
-        printf("[start] GetDemo=%p\n", (void*)demo);
-        VersionSwitch(demo);
+        VersionSwitch(mVersions->GetDemo());
 
         // This should never happen ,as a check in Prepare ensures atleast 1 ver is available
         if (!mVersionCurrent) {
-            printf("[start] ver still NULL after GetDemo, returning!\n");
             return;
         }
     }
@@ -3685,9 +3680,7 @@ Start:;
     mGame_Data.mDemoRecorded.save();
 
     // Play the intro
-    printf("[start] Intro_OpenFodder...\n");
     Intro_OpenFodder();
-    printf("[start] Campaign_Selection...\n");
 
     if (mParams->mPlayground)
     {

@@ -83,6 +83,8 @@ protected:
 	virtual void		Map_Load_Resources();
 	virtual void		Map_Tile_Draw(cSurface *pTarget, uint16 pTile, uint16 pX, uint16 pY, uint16 pOffset);
 	virtual void		MapTiles_Draw();
+	virtual void		MapTiles_Draw_At(int pX, int pY);
+	void				Tiles_Unpack();
 	virtual void		Hill_Prepare_Overlays();
 	virtual void		MapOverview_Render_Tiles( uint16 pTile, uint16 pDestX, uint16 pDestY );
 	

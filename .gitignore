@@ -6,5 +6,7 @@ build/
 *.dis
 *.elf.map
 .DS_Store
-src/gitver.hpp
 captures/
+build-*/
+release/
+__pycache__/

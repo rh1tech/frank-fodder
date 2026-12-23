@@ -100,7 +100,7 @@ int Paula::readBuffer(int16 *buffer, const int numSamples) {
  * mode. All lowpass filters using floats are suspectible to denormals unless
  * a small offset is added to avoid very small floating point numbers.
  */
-#define DENORMAL_OFFSET (1E-10)
+#define DENORMAL_OFFSET (1E-10f)
 
 template<typename T> inline T CLIP(T v, T amin, T amax)
 {
@@ -151,6 +151,8 @@ inline int32 filter(int32 input, Paula::FilterState &state, int voice) {
 		break;
 
 	case Paula::kFilterModeA1200:
+		if (!state.ledFilter)
+			return input;
 		normalOutput = input;
 
 		state.rc[voice][1] = state.a0[2] * normalOutput        + (1 - state.a0[2]) * state.rc[voice][1] + DENORMAL_OFFSET;

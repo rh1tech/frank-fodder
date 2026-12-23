@@ -84,9 +84,9 @@ public:
 		for (size_t ColorID = pStartColorID; ColorID < pStartColorID + pCount; ColorID++) {
 
 			// Get the next color values
-			mPalette[ColorID].mRed = *(Buffer + pFrom++);
-			mPalette[ColorID].mGreen = *(Buffer + pFrom++);
-			mPalette[ColorID].mBlue = *(Buffer + pFrom++);
+			mPalette[ColorID].mRed = cPalette::FromVga(*(Buffer + pFrom++));
+			mPalette[ColorID].mGreen = cPalette::FromVga(*(Buffer + pFrom++));
+			mPalette[ColorID].mBlue = cPalette::FromVga(*(Buffer + pFrom++));
 		}
 	}
 
@@ -194,6 +194,8 @@ public:
 
 	virtual void		Map_Tile_Draw(cSurface *pTarget, uint16 pTile, uint16 pX, uint16 pY, uint16 pOffset) = 0;
 	virtual void		MapTiles_Draw() = 0;
+	// the map some pixels off where the camera is, the sprites' place with it
+	virtual void		MapTiles_Draw_At(int pX, int pY) = 0;
 	virtual void		Map_Load_Resources() = 0;
 
 	virtual void		MapOverview_Render_Tiles( uint16 pTile, uint16 pDestX, uint16 pDestY ) = 0;

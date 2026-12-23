@@ -617,6 +617,17 @@ public:
     void            Phase_Paused();
 
     void            Interrupt_Sim();
+#ifdef OPENFODDER_RP2350
+    // src/fw/fo_engine.cpp
+    bool            mInput_Suggested = false;	// the first letter replaces it
+    void            GUI_Button_Save_Accept();
+    void            Paused_Text();
+    void            Smooth_Camera();
+    void            Smooth_Sprites();
+    void            Smooth_Draw();
+    bool            Smooth_On() const;
+    void            Play_Draw(int16 pCamX, int16 pCamY, int pSpriteBlend);
+#endif
 #ifdef EMSCRIPTEN
     void            Interrupt_Sim_Tick();
 #endif

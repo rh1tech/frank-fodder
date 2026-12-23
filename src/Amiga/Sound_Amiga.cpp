@@ -23,8 +23,7 @@
 #include "stdafx.hpp"
 
 #ifdef OPENFODDER_RP2350
-#include "RP2350/audio_bridge.hpp"
-#include "audio.h"
+#include "fw/fo_sound.h"
 #endif
 
 const sSoundData Tracks1[] = {
@@ -71,7 +70,6 @@ void SDLCALL cSound_AudioCallback(void *userdata, SDL_AudioStream *stream, int a
 
 cSound_Amiga::cSound_Amiga() {
 #ifdef OPENFODDER_RP2350
-	critical_section_init(&mLock);
 #else
 	mAudioStream = nullptr;
 	mLock = SDL_CreateMutex();
@@ -90,8 +88,7 @@ cSound_Amiga::~cSound_Amiga() {
 	Stop();
 
 #ifdef OPENFODDER_RP2350
-	// No dynamic resources to free on RP2350
-	(void)0;
+	fo_sound_source(nullptr, nullptr);
 #else
 	SDL_Delay(100);
     if (mAudioStream) {
@@ -103,37 +100,32 @@ cSound_Amiga::~cSound_Amiga() {
 #endif
 }
 
-void cSound_Amiga::audioBufferFill( short *pBuffer, int pBufferSize ) {
+void HOT_FUNC cSound_Amiga::audioBufferFill( short *pBuffer, int pBufferSize ) {
 	memset(pBuffer, 0, pBufferSize);
 
 #ifdef OPENFODDER_RP2350
-	// Snapshot pointers under the critical section and process them
-	// outside it. readBuffer() does mixing work that takes longer than
-	// is safe to hold a critical_section (which disables interrupts on
-	// this core), and the IRQ runs from this same core so we cannot use
-	// a blocking mutex either.
-	Audio::Rjp1* music = nullptr;
-	Audio::AudioStream* sfx[8] = {0};
-	size_t sfxCount = 0;
-	critical_section_enter_blocking(&mLock);
-	music = mCurrentMusic;
-	sfxCount = mCurrentSfx.size();
-	if (sfxCount > 8) sfxCount = 8;
-	for (size_t i = 0; i < sfxCount; i++)
-		sfx[i] = mCurrentSfx[i];
-	critical_section_exit(&mLock);
-
-	if (music && !music->endOfData())
-		music->readBuffer(pBuffer, pBufferSize / 2);
-
-	for (size_t i = 0; i < sfxCount; i++) {
-		if (sfx[i] && !sfx[i]->endOfStream())
-			sfx[i]->readBuffer(pBuffer, pBufferSize / 2);
-	}
-
-	// Note: finished SFX slots are reaped lazily by Sound_Play when it
-	// replaces a slot. We don't delete from the IRQ path because free()
-	// on dlmalloc can take long enough to cause audio glitches.
+	// core 1; what changes the streams holds fo_sound_lock()
+	static int16 one[2 * 128];
+	int32 sum[2 * 128];
+	const int count = pBufferSize / 2;
+	if (count > 2 * 128)
+		return;
+	memset(sum, 0, sizeof sum);
+	auto add = [&](Audio::AudioStream* pStream, int pGain) {
+		memset(one, 0, pBufferSize);
+		pStream->readBuffer(one, count);
+		if (pGain == 256)
+			for (int i = 0; i < count; ++i) sum[i] += one[i];
+		else
+			for (int i = 0; i < count; ++i) sum[i] += (one[i] * pGain) >> 8;
+	};
+	if (mCurrentMusic && !mCurrentMusic->endOfData())
+		add(mCurrentMusic, fo_music_gain);
+	for (auto Sfx : mCurrentSfx)
+		if (Sfx && !Sfx->endOfStream())
+			add(Sfx, fo_effects_gain);
+	for (int i = 0; i < count; ++i)
+		pBuffer[i] = (int16)(sum[i] > 32767 ? 32767 : sum[i] < -32768 ? -32768 : sum[i]);
 #else
 	if (mLock) {
 		SDL_LockMutex(mLock);
@@ -169,18 +161,7 @@ void cSound_Amiga::audioBufferFill( short *pBuffer, int pBufferSize ) {
 // Prepare the local audio device
 bool cSound_Amiga::devicePrepare() {
 #ifdef OPENFODDER_RP2350
-	// I2S hardware already initialized in rp2350_audio_init() (fodder_rp2350.cpp).
-	// Register this cSound_Amiga instance with the audio bridge so that
-	// the DMA fill callback forwards to audioBufferFill().
-	// Wrap audioBufferFill as a C-compatible function pointer via lambda trampoline.
-	audio_bridge_set(
-		this,
-		[](void* self, short* buf, int size) {
-			((cSound_Amiga*)self)->audioBufferFill(buf, size);
-		}
-	);
-	// Start I2S streaming
-	i2s_start();
+	fo_sound_source(this, [](void* self, short* buf, int size) { ((cSound_Amiga*)self)->audioBufferFill(buf, size); });
 	return true;
 #else
 	SDL_AudioSpec desired;
@@ -249,14 +230,11 @@ void cSound_Amiga::Sound_Play( int16 pTileset, int16 pSoundEffect, int16 pVolume
 	if (!mSound_Sfx.mCurrentMusicSongData || !mSound_Sfx.mCurrentMusicInstrumentData)
 		return;
 
-	// Build the new stream OUTSIDE the critical section (allocations and
-	// memcpy of ~50KB are too slow to hold IRQs off for).
-	// Sample rate must match the I2S DMA rate (22050 Hz on RP2350) or
-	// audio plays back at the wrong tempo.
+	// made outside the lock, so the mixer is not held up
 	Audio::AudioStream* Sfx = Audio::makeRjp1Stream(
 		mSound_Sfx.mCurrentMusicSongData,
 		mSound_Sfx.mCurrentMusicInstrumentData,
-		-pSoundEffect, 22050, true);
+		-pSoundEffect, FO_SOUND_RATE, true);
 	if (!Sfx)
 		return;
 	Sfx->mVolume = pVolume;
@@ -264,10 +242,10 @@ void cSound_Amiga::Sound_Play( int16 pTileset, int16 pSoundEffect, int16 pVolume
 	// Swap into the slot under the critical section, take ownership of
 	// the previous slot's stream (if any), then delete it after release.
 	Audio::AudioStream* old = nullptr;
-	critical_section_enter_blocking(&mLock);
+	fo_sound_lock();
 	old = mCurrentSfx[pIndex];
 	mCurrentSfx[pIndex] = Sfx;
-	critical_section_exit(&mLock);
+	fo_sound_unlock();
 
 	delete old;
 #else
@@ -290,30 +268,14 @@ void cSound_Amiga::Sound_Play( int16 pTileset, int16 pSoundEffect, int16 pVolume
 
 void cSound_Amiga::Music_Play( int16 pTrack, int16 pSong) {
 
-#ifdef OPENFODDER_RP2350
-	printf("[music] req track=%d song=%d (current track=%d song=%d)\n",
-		(int)pTrack, (int)pSong, (int)mPlayingTrack, (int)mPlayingSong);
-#endif
-
 	if (mPlayingTrack == pTrack && mPlayingSong == pSong)
 		return;
 
 	int16 Number = Track_Load( &mSound_Music, pTrack, pSong);
 
 #ifdef OPENFODDER_RP2350
-	printf("[music] resolved Number=%d sng=%p (size=%d) ins=%p (size=%d)\n",
-		(int)Number,
-		(void*)mSound_Music.mCurrentMusicSongData.get(),
-		(int)(mSound_Music.mCurrentMusicSongData ? mSound_Music.mCurrentMusicSongData->size() : 0),
-		(void*)mSound_Music.mCurrentMusicInstrumentData.get(),
-		(int)(mSound_Music.mCurrentMusicInstrumentData ? mSound_Music.mCurrentMusicInstrumentData->size() : 0));
-#endif
-
-#ifdef OPENFODDER_RP2350
 	// Build the new stream first (allocations outside the critical
 	// section), then atomically swap it in and delete the old one.
-	// Sample rate must match the I2S DMA rate (22050 Hz on RP2350) or
-	// the music plays back at the wrong tempo.
 	Audio::Rjp1* fresh = nullptr;
 	if (mSound_Music.mCurrentMusicSongData && mSound_Music.mCurrentMusicInstrumentData
 	    && mSound_Music.mCurrentMusicSongData->size()
@@ -321,14 +283,14 @@ void cSound_Amiga::Music_Play( int16 pTrack, int16 pSong) {
 		fresh = Audio::makeRjp1Stream(
 			mSound_Music.mCurrentMusicSongData,
 			mSound_Music.mCurrentMusicInstrumentData,
-			Number, 22050, true);
+			Number, FO_SOUND_RATE, true);
 	}
 
 	Audio::Rjp1* old = nullptr;
-	critical_section_enter_blocking(&mLock);
+	fo_sound_lock();
 	old = mCurrentMusic;
 	mCurrentMusic = fresh;
-	critical_section_exit(&mLock);
+	fo_sound_unlock();
 
 	delete old;
 
@@ -355,10 +317,10 @@ void cSound_Amiga::Music_Stop() {
 #ifdef OPENFODDER_RP2350
 	// Detach pointer under critical section, then delete outside.
 	Audio::Rjp1* old = nullptr;
-	critical_section_enter_blocking(&mLock);
+	fo_sound_lock();
 	old = mCurrentMusic;
 	mCurrentMusic = 0;
-	critical_section_exit(&mLock);
+	fo_sound_unlock();
 
 	delete old;
 #else
@@ -403,12 +365,12 @@ void cSound_Amiga::Sound_Stop() {
 	size_t n = mCurrentSfx.size();
 	if (n > 8) n = 8;
 
-	critical_section_enter_blocking(&mLock);
+	fo_sound_lock();
 	for (size_t i = 0; i < n; i++) {
 		old[i] = mCurrentSfx[i];
 		mCurrentSfx[i] = 0;
 	}
-	critical_section_exit(&mLock);
+	fo_sound_unlock();
 
 	for (size_t i = 0; i < n; i++)
 		delete old[i];

@@ -248,9 +248,9 @@ void cGraphics_PC::PaletteLoad( const uint8  *pBuffer, uint32 pColors, uint32 pC
 	for (; pColorID < pColors + colorStartID; pColorID++) {
 
 		// Get the next color values
-		mPalette[pColorID].mRed = *pBuffer++;
-		mPalette[pColorID].mGreen = *pBuffer++;
-		mPalette[pColorID].mBlue = *pBuffer++;
+		mPalette[pColorID].mRed = cPalette::FromVga(*pBuffer++);
+		mPalette[pColorID].mGreen = cPalette::FromVga(*pBuffer++);
+		mPalette[pColorID].mBlue = cPalette::FromVga(*pBuffer++);
 	}
 }
 
@@ -286,61 +286,46 @@ void cGraphics_PC::Map_Tile_Draw( cSurface *pTarget, uint16 pTile, uint16 pX, ui
 }
 
 void cGraphics_PC::MapTiles_Draw() {
-
-    uint8* Target = mSurface->GetSurfaceBuffer();
-
-    uint8* CurrentMapPtr = mFodder->mMap->data() + mFodder->mMapTile_Ptr;
-
-    // Y
-    for (uint16 cx = 0; cx <= g_Fodder->getWindowRows() + 1; ++cx) {
-        uint8* MapPtr = CurrentMapPtr;
-        uint8* TargetRow = Target;
-
-        uint16 StartY = 0;
-
-        if (cx == 0)
-            StartY = mFodder->mMapTile_RowOffset;
-
-        // X
-        for (uint16 cx2 = 0; cx2 <= g_Fodder->getWindowColumns() + 1; ++cx2) {
-            uint8* TargetTmp = TargetRow;
-
-            // Verify we are inside the actual map data
-            if (MapPtr >= mFodder->mMap->data()) {
-
-                if (MapPtr >= mFodder->mMap->data() + mFodder->mMap->size())
-                    continue;
-
-                uint16 Tile = readLE<uint16>(MapPtr) & 0x1FF;
-                if (Tile > 0x1DF)
-                    Tile = 0;
-
-                uint8* TilePtr = mTile_Gfx_Ptrs[Tile];
-                uint16 StartX = 0;
-
-                TilePtr += StartY * 0x140;
-
-                if (cx2 == 0)
-                    StartX = mFodder->mMapTile_ColumnOffset;
-
-                // Each Tile Row
-                for (uint16 i = StartY; i < 16; ++i) {
-
-                    memcpy(TargetTmp, TilePtr + StartX, 16 - StartX);
-
-                    TilePtr += 0x140;
-                    TargetTmp += mSurface->GetWidth();
-                }
-
-                MapPtr += 2;
-                TargetRow += (16 - StartX);
-            }
-        }
-
-        Target += mSurface->GetWidth() * (16 - StartY);
-        CurrentMapPtr += mFodder->mMapLoaded->getWidth() << 1;
-    }
+    MapTiles_Draw_At(0, 0);
     mSurface->Save();
+}
+
+void HOT_FUNC cGraphics_PC::MapTiles_Draw_At(int pX, int pY) {
+    const int stride = (int)mSurface->GetWidth(), height = (int)mSurface->GetHeight();
+    const int mapStride = mFodder->mMapLoaded->getWidth() * 2;
+    const uint8* map = mFodder->mMap->data();
+    const int mapSize = (int)mFodder->mMap->size();
+
+    // The surface's corner, in pixels from the map pointer's tile
+    const int px = mFodder->mMapTile_ColumnOffset + pX, py = mFodder->mMapTile_RowOffset + pY;
+    int at = mFodder->mMapTile_Ptr + (px >> 4) * 2 + (py >> 4) * mapStride;
+    const int cols = g_Fodder->getWindowColumns() + 2, rows = std::min(g_Fodder->getWindowRows() + 2, height / 16);
+
+    int y = -(py & 15);
+    for (int r = 0; r < rows; ++r, y += 16, at += mapStride) {
+        const int top = std::max(0, -y), bottom = std::min(16, height - y);
+        int x = -(px & 15);
+
+        for (int c = 0; c < cols && x < stride; ++c, x += 16) {
+            const int left = std::max(0, -x), width = std::min(16, stride - x) - left;
+            const int tileAt = at + c * 2;
+            uint8* target = mSurface->GetSurfaceBuffer() + (y + top) * stride + x + left;
+
+            if (tileAt < 0 || tileAt + 1 >= mapSize) {
+                for (int i = top; i < bottom; ++i, target += stride)
+                    memset(target, 0, width);
+                continue;
+            }
+
+            uint16 Tile = readLE<uint16>(map + tileAt) & 0x1FF;
+            if (Tile > 0x1DF)
+                Tile = 0;
+
+            const uint8* source = mTile_Gfx_Ptrs[Tile] + top * 0x140 + left;
+            for (int i = top; i < bottom; ++i, target += stride, source += 0x140)
+                memcpy(target, source, width);
+        }
+    }
 }
 
 void cGraphics_PC::MapOverview_Render_Tiles( uint16 pTile, uint16 pDestX, uint16 pDestY ) {

@@ -1,6 +1,6 @@
 #!/bin/bash
 #
-# frank-fodder — Cannon Fodder port for Raspberry Pi Pico 2 (RP2350)
+# frank-fodder — Cannon Fodder port for RP2350
 #
 # Copyright (c) 2026 Mikhail Matveev <xtreme@rh1.tech>
 # https://github.com/rh1tech/frank-fodder
@@ -8,44 +8,42 @@
 # Licensed under the GNU General Public License v3.0 or later.
 # See LICENSE for the full license text.
 #
+# Usage: ./build.sh [BOARD] [usb] [-clean] [cmake options...]
+#   BOARD    M1 M2 NA NB FZ FN Z0 OP AF OL PB (default M2)
+#   usb      a development build: the USB CDC console on the native port
+#            ("~BOOT~", "~C help~"), the keyboard on PS/2 or PIO-USB.
+#            Without it the native port is the keyboard's and the gamepads'.
+#   -clean   start the build directory over
+# Output: build-fw/<board>[-usb]/<board>_fodder_<output>.uf2
+# FRANK_SDK may point at another frank-sdk checkout (default: ./frank-sdk).
+# The clocks are settings (F12). Other outputs: -DFRANK_VIDEO_OUT=vga|composite|cvbs
 
-# build.sh - Build frank-fodder for RP2350
-# Usage: ./build.sh [M1|M2] [CPU_MHz] [PSRAM_MHz] [FLASH_MHz]
-# Defaults: M2, 504 MHz CPU, 166 MHz PSRAM, 88 MHz Flash
-#
-# Set USB_HID=1 to enable USB keyboard/mouse host support. PS/2 stays
-# enabled either way; USB_HID=1 just disables the USB CDC stdio console
-# (and its 5s startup wait) since Host and Device mode can't share the
-# native USB controller.
-#   USB_HID=1 ./build.sh        # USB keyboard + mouse, debug over UART
-#   ./build.sh                  # default: PS/2 only, debug over USB CDC
-#
-# Lower PSRAM/Flash values (e.g. 100/66) trade ~40% rendering speed
-# for safer timing margin on noisy boards. Default speeds match the
-# CMakeLists baseline and give the full ~45 fps in the campaign menu.
-
-BOARD=${1:-M2}
-CPU=${2:-504}
-PSRAM=${3:-166}
-FLASH=${4:-88}
-USB_HID=${USB_HID:-0}
-
-if [ "$USB_HID" = "1" ]; then
-    USB_HID_FLAG=ON
-else
-    USB_HID_FLAG=OFF
+set -euo pipefail
+cd "$(dirname "$0")"
+BOARD=M2; USB=0; CLEAN=0; OPTS=()
+for a in "$@"; do
+    case $a in
+        usb) USB=1 ;;
+        -clean) CLEAN=1 ;;
+        -D*) OPTS+=("$a") ;;
+        -h|--help) sed -n 11,21p "$0"; exit 0 ;;
+        *) BOARD=$(echo "$a" | tr a-z A-Z) ;;
+    esac
+done
+B=build-fw/$(echo "$BOARD" | tr A-Z a-z)
+[ $USB = 1 ] && B=$B-usb && OPTS+=(-DFRANK_CONSOLE=usb)
+[ $CLEAN = 1 ] && rm -rf "$B"
+mkdir -p build-fw
+# The shell may export a stale PICO_SDK_PATH; use it only if it exists.
+[ -d "${PICO_SDK_PATH:-}" ] || PICO_SDK_PATH="$HOME/pico/pico-sdk"
+cmake -S . -B "$B" -G Ninja -DCMAKE_BUILD_TYPE=Release -DFRANK_BOARD="$BOARD" \
+    -DPICO_SDK_PATH="$PICO_SDK_PATH" ${FRANK_SDK:+-DFRANK_SDK_PATH=$FRANK_SDK} ${OPTS[@]+"${OPTS[@]}"} \
+    > "$B.cmake.log" 2>&1 || { tail -20 "$B.cmake.log"; exit 1; }
+grep "frank-fodder: " "$B.cmake.log" | sed 's/^-- //'
+if ! ninja -C "$B" > "$B.build.log" 2>&1; then
+    grep -E "error|FAILED|undefined|overflow" "$B.build.log" | cut -c1-300 | head -20
+    echo "build failed: $B.build.log" >&2; exit 1
 fi
-
-echo "Building frank-fodder: Board=$BOARD CPU=${CPU}MHz PSRAM=${PSRAM}MHz Flash=${FLASH}MHz USB_HID=${USB_HID_FLAG}"
-
-rm -rf ./build
-mkdir build
-cd build
-cmake -DPICO_PLATFORM=rp2350 \
-      -DBOARD_VARIANT=$BOARD \
-      -DCPU_SPEED=$CPU \
-      -DPSRAM_SPEED=$PSRAM \
-      -DFLASH_SPEED=$FLASH \
-      -DUSB_HID_ENABLED=$USB_HID_FLAG \
-      ..
-make -j4
+grep -E "warning:" "$B.build.log" | grep -v "pico-sdk/\|frank-sdk/" || true
+grep -E "^ +(RAM|PSRAM):" "$B.build.log" | sed 's/^ */  /'
+ls -1 "$B"/*.uf2

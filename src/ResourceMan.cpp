@@ -30,6 +30,7 @@
 
 #ifdef OPENFODDER_RP2350
 #include "ff.h"
+#include "frank/platform.h"
 #endif
 
 const char* EXTENSION_SAVEGAME = ".ofg";
@@ -166,9 +167,10 @@ void cResourceMan::findVersions() {
 
 					// See if we match
 					if (baseFileLower == FileLower) {
-						std::string MD5 = FileMD5(base + baseFile);
-
 						ReleaseFiles.insert(std::make_pair(FileLower, base + baseFile));
+
+#ifndef OPENFODDER_RP2350	// it only prints that they differ, for a second or more of reading
+						std::string MD5 = FileMD5(base + baseFile);
 
 						if (MD5 != File.mChecksum) {
 							if (MD5.length() == 0) {
@@ -180,6 +182,7 @@ void cResourceMan::findVersions() {
 								std::cout << " Unknown MD5: " << MD5 << "\n";
 							}
 						}
+#endif
 
 						break;
 					}
@@ -275,8 +278,6 @@ std::string cResourceMan::GetFilePath(const sGameVersion* pVersion, std::string 
 
 	auto VerFiles = mReleaseFiles.find(pVersion);
 	if (VerFiles == mReleaseFiles.end()) {
-		printf("[getfile] ver=%p NOT in mReleaseFiles (size=%d)\n",
-			   (void*)pVersion, (int)mReleaseFiles.size());
 		return "";
 	}
 
@@ -285,8 +286,6 @@ std::string cResourceMan::GetFilePath(const sGameVersion* pVersion, std::string 
 			return File.second;
 	}
 
-	printf("[getfile] '%s' not found in %d files for ver=%p\n",
-		   pFile.c_str(), (int)VerFiles->second.size(), (void*)pVersion);
 	return "";
 }
 
@@ -362,6 +361,7 @@ tSharedBuffer cResourceMan::FileRead(const std::string& pFile) {
 	   return -1 and resize(0xFFFFFFFF) throws length_error.            */
 	auto fileBuffer = std::make_shared<std::vector<uint8_t>>();
 
+	frank_watchdog_feed();	// loads read for seconds
 	FIL fil;
 	FRESULT fr = f_open(&fil, pFile.c_str(), FA_READ);
 	if (fr != FR_OK)
@@ -450,6 +450,14 @@ std::vector<std::string> cResourceMan::GetMaps() const {
 }
 
 std::string cResourceMan::GetSaveNewName() const {
+#ifdef OPENFODDER_RP2350
+	// no clock on the board: the time starts over at each power-on, and a
+	// save named after it could replace an older one. The next free number.
+	int Number = 1;
+	for (auto& Save : mSaves)
+		Number = std::max(Number, atoi(Save.first.c_str()) + 1);
+	return mValidPaths[0] + PathGenerate( std::to_string(Number) + EXTENSION_SAVEGAME, eSave);
+#endif
 	auto now = std::chrono::system_clock::now();
 	auto in_time_t = std::chrono::system_clock::to_time_t(now);
 

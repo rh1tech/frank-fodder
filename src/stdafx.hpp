@@ -37,7 +37,7 @@
 #include <cmath>
 
 #ifdef OPENFODDER_RP2350
-#include "RP2350/sdl_stub.h"
+#include "fw/sdl_stub.h"
 #include "pico/platform.h"
 
 // HOT_FUNC: place this function/method in SRAM instead of flash XIP. Use on

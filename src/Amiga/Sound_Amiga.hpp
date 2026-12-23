@@ -22,12 +22,6 @@
 
 #pragma once
 
-#ifdef OPENFODDER_RP2350
-extern "C" {
-#include "pico/critical_section.h"
-}
-#endif
-
 struct sSoundData {
 	const char* mSongData;
 	const char* mInstrumentData;
@@ -50,14 +44,7 @@ class cSound_Amiga : public cSound {
 	sSound								mSound_Music;
 	sSound								mSound_Sfx;
 
-#ifdef OPENFODDER_RP2350
-	// IRQ-safe lock for the audio buffers shared between Core 0 (game
-	// triggers Sound_Play / Music_Play) and the I2S DMA IRQ
-	// (audioBufferFill). Pico SDK mutex_t blocks indefinitely from IRQ
-	// context if the same core already holds it, so a critical_section
-	// is required here.
-	critical_section_t                  mLock;
-#else
+#ifndef OPENFODDER_RP2350	// src/fw/fo_sound.h
 	SDL_AudioSpec						mAudioSpec;
 	SDL_AudioStream*					mAudioStream;
 	SDL_Mutex*							mLock;

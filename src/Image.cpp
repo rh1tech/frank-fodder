@@ -23,7 +23,7 @@
 #include "stdafx.hpp"
 
 #ifdef OPENFODDER_RP2350
-#include "RP2350/Window_RP2350.hpp"
+#include "fw/fo_window.hpp"
 #endif
 
 void cFodder::Image_FadeIn() {
@@ -48,19 +48,13 @@ void cFodder::Image_FadeOut() {
 #ifdef EMSCRIPTEN
 	return;
 #endif
-    printf("[fadeout] start adj=%d\n", mSurface->isPaletteAdjusting());
-    int fadeN = 0;
     mGame_Data.mDemoRecorded.DisableTicks();
     while (mSurface->isPaletteAdjusting()) {
 
         mSurface->palette_FadeTowardNew();
 
-        if (fadeN < 3) printf("[fadeout] sleep %d\n", fadeN);
         Video_Sleep();
-        if (fadeN < 3) printf("[fadeout] woke %d\n", fadeN);
-        fadeN++;
     }
-    printf("[fadeout] done after %d cycles\n", fadeN);
     mGame_Data.mDemoRecorded.EnableTicks();
 
 }
@@ -78,14 +72,14 @@ int16 cFodder::ShowImage_ForDuration(const std::string& pFilename, uint16 pDurat
     // the FODDER wordmark or the top of CANNON. Opt this one image
     // into the scale-fit path with the real image height so the FODDER
     // wordmark at the bottom is preserved.
-    auto* rp = dynamic_cast<cWindow_RP2350*>(mWindow.get());
+    auto* rp = dynamic_cast<cWindow_Frank*>(mWindow.get());
     const bool fitImage = (pFilename.find("cftitle") != std::string::npos);
     // 270 rows chosen empirically: cftitle.raw is 320x257 according to
     // Graphics_Amiga.cpp:404, but FODDER's wordmark and underline
     // visibly extend further down on the rendered surface (the +16
     // draw offset alone doesn't account for it). Sample 270 rows so
     // FODDER lands in the visible HDMI frame.
-    if (rp) rp->setScaleFitRows(fitImage ? 270 : 0);
+    if (rp) rp->SetScaleFitRows(fitImage ? 270 : 0);
 #endif
 
     while (mSurface->isPaletteAdjusting() || DoBreak == false) {
@@ -122,7 +116,7 @@ int16 cFodder::ShowImage_ForDuration(const std::string& pFilename, uint16 pDurat
 #ifdef OPENFODDER_RP2350
     // Turn scale-fit back off so subsequent screens use the default
     // crop letterbox.
-    if (rp) rp->setScaleFitRows(0);
+    if (rp) rp->SetScaleFitRows(0);
 #endif
 
     return mImage_Aborted;
