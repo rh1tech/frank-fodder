@@ -77,10 +77,10 @@ class Rjp1 : public Paula {
 public:
 
 	struct Vars {
-		int8 *instData;
+		const int8 *instData;
         uint32 instDataSize;
 
-		uint8 *songData[7];
+		const uint8 *songData[7];
         uint32 songDataSize[7];
 
 		uint8 activeChannelsMask;
@@ -124,6 +124,7 @@ protected:
 	virtual void interrupt();
 
 	Vars _vars;
+	tSharedBuffer _song, _instruments;	// _vars points into them
 	Rjp1Channel _channelsTable[4];
 
 	static const int16 _periodsTable[];
@@ -134,7 +135,7 @@ class AudioStream;
 /*
  * Factory function for RichardJoseph1 modules. Reads all data from the
  * given songData and instrumentsData streams and creates an AudioStream
- * from this. No references to these stream objects are kept.
+ * from this. It holds on to both and only reads them.
  */
 Rjp1 *makeRjp1Stream(tSharedBuffer songData, tSharedBuffer instrumentsData, int num, int rate = 44100, bool stereo = true);
 

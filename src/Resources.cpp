@@ -31,7 +31,6 @@ tSharedBuffer cResources::fileGet( std::string pFilename ) {
 	auto path = g_Fodder->mVersionCurrent->getDataFilePath(pFilename);
 	auto File = g_ResourceMan->FileRead(path);
 
-	printf("[fileget] '%s' -> '%s' size=%d\n", pFilename.c_str(), path.c_str(), (int)File->size());
 
 	if (File->size()) {
 

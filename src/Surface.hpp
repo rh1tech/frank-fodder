@@ -32,6 +32,8 @@ public:
 	uint8 mBlue;
 
 	cPalette() { mRed = 0; mGreen = 0; mBlue = 0; }
+	// the PC data's 6 bits a channel to the 8 the rest are in
+	static uint8 FromVga(uint8 v) { v &= 0x3F; return (uint8)(v << 2 | v >> 4); }
 
 	uint8 getPos( size_t i ) { if (i == 0) return mRed; if (i == 1) return mGreen; if (i == 2) return mBlue; return 0; }
 	void setPos( size_t i, uint8 pval ) {
@@ -105,6 +107,7 @@ public:
 	inline size_t		GetWidth() const { return mWidth; }
 	inline size_t		GetHeight() const { return mHeight; }
 
+	const uint32*	GetPaletteShown() const { return mPaletteSDL; }
 	inline const cPalette* GetPalette() const { return mPalette; }
 
 	inline bool			isPaletteAdjusting() const { return mPaletteAdjusting; }

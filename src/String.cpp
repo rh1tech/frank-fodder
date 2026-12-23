@@ -41,6 +41,11 @@ void cFodder::String_Input_Print(int16 pPosY) {
         goto loc_2E6A4;
 
 loc_2E636:;
+#ifdef OPENFODDER_RP2350
+    if (mInput_Suggested)
+        mInput.clear();
+    mInput_Suggested = false;
+#endif
     if (mInput.size() >= 12)
         goto loc_2E6A4;
 
@@ -49,6 +54,9 @@ loc_2E636:;
     goto loc_2E6A4;
 
 loc_2E675:;
+#ifdef OPENFODDER_RP2350
+    mInput_Suggested = false;
+#endif
 
     if (mInput.size()) {
         mInput.pop_back();

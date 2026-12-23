@@ -38,6 +38,8 @@ Rjp1::~Rjp1() {
 }
 
 bool Rjp1::load(tSharedBuffer pSong, tSharedBuffer pInstruments ) {
+    _song = pSong;
+    _instruments = pInstruments;
     uint8* songData = pSong->data();
     uint8* instrumentsData = pInstruments->data();
 
@@ -52,11 +54,7 @@ bool Rjp1::load(tSharedBuffer pSong, tSharedBuffer pInstruments ) {
 			songData += 4;
 
             _vars.songDataSize[i] = size;
-			_vars.songData[i] = (uint8 *)malloc(size);
-			if (!_vars.songData[i])
-				return false;
-
-			memcpy( _vars.songData[i], songData, size );
+			_vars.songData[i] = songData;
 			songData += size;
 
 			switch (i) {
@@ -86,14 +84,8 @@ bool Rjp1::load(tSharedBuffer pSong, tSharedBuffer pInstruments ) {
 			instrumentsData += 4;
 
 			size_t size = pInstruments->size() - 4;
-			_vars.instData = (int8 *)malloc(size);
+			_vars.instData = (const int8 *)instrumentsData;
             _vars.instDataSize = (uint32)size;
-
-			if (!_vars.instData)
-				return false;
-
-			memcpy( _vars.instData, instrumentsData, size );
-			instrumentsData += size;
 		}
 	}
 
@@ -101,11 +93,9 @@ bool Rjp1::load(tSharedBuffer pSong, tSharedBuffer pInstruments ) {
 }
 
 void Rjp1::unload() {
-	for (int i = 0; i < 7; ++i) {
-		free(_vars.songData[i]);
-	}
-	free(_vars.instData);
-	memset(&_vars, 0, sizeof(_vars));
+	_song.reset();
+	_instruments.reset();
+memset(&_vars, 0, sizeof(_vars));
 	memset(_channelsTable, 0, sizeof(_channelsTable));
 }
 

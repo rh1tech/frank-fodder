@@ -109,9 +109,8 @@ void cGraphics::Sidebar_Copy_To_Surface_Common(int16 pStartY, cSurface* pSurface
 	}
 
 	for (unsigned int y = 17 + pStartY; y < mSurface->GetHeight(); ++y) {
-		for (unsigned int x = 0; x < 0x30; ++x) {
-			buffer[x] = *si++;
-		}
+		memcpy(buffer, si, 0x30);
+		si += 0x30;
 
 		buffer += mSurface->GetWidth();
 	}

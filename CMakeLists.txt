@@ -1,148 +1,102 @@
-#
-# frank-fodder — Cannon Fodder port for Raspberry Pi Pico 2 (RP2350)
-#
-# Copyright (c) 2026 Mikhail Matveev <xtreme@rh1.tech>
-# https://github.com/rh1tech/frank-fodder
-#
-# Licensed under the GNU General Public License v3.0 or later.
-# See LICENSE for the full license text.
-#
+# frank-fodder: Cannon Fodder (OpenFodder) on frank-sdk. See build.sh, release.sh.
+cmake_minimum_required(VERSION 3.19)
 
-cmake_minimum_required(VERSION 3.13)
+# The board: every frank-sdk board with a picture (frank-sdk/boards/*.yaml)
+set(FODDER_BOARDS M1 M2 NA NB FZ FN Z0 OP TW AF OL PB)
+set(FRANK_BOARD "M2" CACHE STRING "Board: ${FODDER_BOARDS}")
+string(TOUPPER "${FRANK_BOARD}" FRANK_BOARD)
+if(NOT FRANK_BOARD IN_LIST FODDER_BOARDS)
+    message(FATAL_ERROR "frank-fodder: FRANK_BOARD must be one of ${FODDER_BOARDS}")
+endif()
 
-set(PICO_BOARD pico2 CACHE STRING "Pico board type")
-set(BOARD_VARIANT "M2" CACHE STRING "Board variant: M1 or M2")
-set(CPU_SPEED "504" CACHE STRING "CPU clock in MHz: 252, 378, 504")
-set(PSRAM_SPEED "166" CACHE STRING "PSRAM max frequency in MHz: 84, 100, 133, 166")
-set(FLASH_SPEED "88" CACHE STRING "Flash chip max frequency in MHz")
-option(USB_HID_ENABLED "Enable USB HID (disables USB serial console)" OFF)
+# frank-sdk: the submodule, or a checkout next to it while both change
+set(FRANK_SDK_PATH "${CMAKE_CURRENT_LIST_DIR}/frank-sdk" CACHE PATH "frank-sdk checkout")
 
-if(CPU_SPEED GREATER_EQUAL 504)
-    set(CPU_VOLTAGE "VREG_VOLTAGE_1_65")
-elseif(CPU_SPEED GREATER_EQUAL 378)
+# The USB ports. Where the native port is the only USB host it is the
+# keyboard's, mouse's and pads': no console on M1/M2/OP/PB (their UART0 pins
+# are a PS/2 port), the UART on NA/NB/TW/OL. A bench build takes
+# -DFRANK_CONSOLE=usb (the native port is then the console, PS/2 the
+# keyboard). Z0, FN, FZ, AF keep the SDK's choice: the console on the native
+# port, the host on PIO-USB.
+if(NOT DEFINED FRANK_CONSOLE)
+    if(FRANK_BOARD MATCHES "^(M1|M2|OP|PB)$")
+        set(FRANK_CONSOLE none CACHE STRING "Console: usb, uart or none")
+    elseif(FRANK_BOARD MATCHES "^(NA|NB|TW|OL)$")
+        set(FRANK_CONSOLE uart CACHE STRING "Console: usb, uart or none")
+    endif()
+endif()
+if(NOT DEFINED FRANK_USB_HOST AND FRANK_BOARD MATCHES "^(M1|M2|OP|PB|NA|NB|TW|OL)$")
+    if(FRANK_CONSOLE STREQUAL "usb")
+        set(FRANK_USB_HOST none CACHE STRING "USB host: native, pio or none")
+    else()
+        set(FRANK_USB_HOST native CACHE STRING "USB host: native, pio or none")
+    endif()
+endif()
+
+include(${FRANK_SDK_PATH}/cmake/board.cmake)
+
+# The picture: HDMI everywhere, VGA on M1, M2, OP and PB, composite on M2,
+# the one-pin composite (cvbs) on PB
+set(FRANK_VIDEO_OUT "hdmi" CACHE STRING "Video output: hdmi, vga, composite or cvbs")
+if(FRANK_VIDEO_OUT STREQUAL "vga" AND NOT FRANK_BOARD MATCHES "^(M1|M2|OP|PB)$")
+    message(FATAL_ERROR "frank-fodder: VGA is on M1, M2, OP and PB")
+endif()
+if(FRANK_VIDEO_OUT STREQUAL "cvbs" AND NOT FRANK_BOARD STREQUAL "PB")
+    message(FATAL_ERROR "frank-fodder: the one-pin composite (cvbs) is on PB")
+endif()
+if(FRANK_VIDEO_OUT STREQUAL "composite" AND NOT FRANK_BOARD STREQUAL "M2")
+    message(FATAL_ERROR "frank-fodder: composite is on M2")
+endif()
+if(FRANK_HDMI_BACKEND STREQUAL "murm")
+    message(FATAL_ERROR "frank-fodder: no murm images: its DVI has no 640x480 for the menus (the HDMI image is DVI unless the sound is on HDMI)")
+endif()
+
+# The clocks: 378 MHz at least, 504 by default. The image starts at the safe
+# ones, 378 / 66 / 66 MHz (CPU / PSRAM / flash); the settings' (504 / 126 /
+# 126) are put to work at the start (src/fw/fo_cfg.c). PIO HDMI wants a
+# multiple of 252: 504 only. Composite is 504 only (frank-sdk
+# docs/gotchas/composite-504-only.md), the one-pin composite 501.
+set(FODDER_CPU_FIXED 0)
+if(FRANK_VIDEO_OUT STREQUAL "composite")
+    set(CPU_SPEED 504)
+    set(FODDER_CPU_FIXED 1)
+elseif(FRANK_VIDEO_OUT STREQUAL "cvbs")
+    set(CPU_SPEED 501)
+    set(FRANK_CPU_MHZ 501)   # frank-sdk's, which takes 315 unless told
+    set(FODDER_CPU_FIXED 1)
+elseif(FRANK_VIDEO_OUT STREQUAL "hdmi" AND (FRANK_HDMI_BACKEND STREQUAL "pio" OR FRANK_BOARD MATCHES "^(M1|Z0)$"))
+    set(CPU_SPEED 504)
+    set(FODDER_CPU_FIXED 1)
+else()
+    set(CPU_SPEED 378)
+endif()
+if(CPU_SPEED GREATER_EQUAL 500)
     set(CPU_VOLTAGE "VREG_VOLTAGE_1_60")
 else()
     set(CPU_VOLTAGE "VREG_VOLTAGE_1_50")
 endif()
+message(STATUS "frank-fodder: ${FRANK_BOARD}, ${FRANK_VIDEO_OUT}, ${CPU_SPEED} MHz")
 
-if(BOARD_VARIANT STREQUAL "M1")
-    set(SD_PIN_SCK 2)
-    set(SD_PIN_MOSI 3)
-    set(SD_PIN_MISO 4)
-    set(SD_PIN_CS 5)
-    set(HDMI_BASE_PIN 6)
-    set(PS2_CLK_PIN 0)
-    set(PS2_DATA_PIN 1)
-    set(PS2_MOUSE_CLK_PIN 17)
-    set(PS2_MOUSE_DATA_PIN 18)
-    set(I2S_DATA_PIN 26)
-    set(I2S_CLK_PIN 27)
-else()
-    set(SD_PIN_SCK 6)
-    set(SD_PIN_MOSI 7)
-    set(SD_PIN_MISO 4)
-    set(SD_PIN_CS 5)
-    set(HDMI_BASE_PIN 12)
-    set(PS2_CLK_PIN 2)
-    set(PS2_DATA_PIN 3)
-    set(PS2_MOUSE_CLK_PIN 0)
-    set(PS2_MOUSE_DATA_PIN 1)
-    set(I2S_DATA_PIN 9)
-    set(I2S_CLK_PIN 10)
+# version.txt: "2 0" is 2.00
+file(READ "${CMAKE_CURRENT_LIST_DIR}/version.txt" _v)
+string(REGEX MATCHALL "[0-9]+" _v "${_v}")
+list(GET _v 0 _major)
+list(GET _v 1 _minor)
+math(EXPR _minor "${_minor}")
+if(_minor LESS 10)
+    set(_minor "0${_minor}")
 endif()
+set(FRANK_VERSION "${_major}.${_minor}")
 
-include(pico_sdk_import.cmake)
-
+include(${FRANK_SDK_PATH}/pico_sdk_import.cmake)
 project(frank-fodder C CXX ASM)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 17)
-
-# Enable C++ exceptions and RTTI - game uses try/catch and dynamic_cast via shared_ptr
+# the engine throws, and casts by type
 set(PICO_CXX_ENABLE_EXCEPTIONS 1)
 set(PICO_CXX_ENABLE_RTTI 1)
-
-file(READ "${CMAKE_CURRENT_LIST_DIR}/version.txt" FRANKFODDER_VERSION_RAW)
-string(STRIP "${FRANKFODDER_VERSION_RAW}" FRANKFODDER_VERSION_RAW)
-string(REGEX REPLACE "[ \t]+" ";" FRANKFODDER_VERSION_PARTS "${FRANKFODDER_VERSION_RAW}")
-list(GET FRANKFODDER_VERSION_PARTS 0 FRANKFODDER_VERSION_MAJOR)
-list(GET FRANKFODDER_VERSION_PARTS 1 FRANKFODDER_VERSION_MINOR)
-# Zero-pad minor to two digits, e.g. "1 0" -> "1.00", "1 12" -> "1.12"
-if(FRANKFODDER_VERSION_MINOR LESS 10)
-    set(FRANKFODDER_VERSION "${FRANKFODDER_VERSION_MAJOR}.0${FRANKFODDER_VERSION_MINOR}")
-else()
-    set(FRANKFODDER_VERSION "${FRANKFODDER_VERSION_MAJOR}.${FRANKFODDER_VERSION_MINOR}")
-endif()
-
 pico_sdk_init()
-
-# Generate gitver.hpp
-find_package(Git QUIET)
-if(Git_FOUND)
-    execute_process(
-        COMMAND ${GIT_EXECUTABLE} describe --always --dirty
-        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-        OUTPUT_VARIABLE GIT_VERSION
-        OUTPUT_STRIP_TRAILING_WHITESPACE
-        ERROR_QUIET
-    )
-else()
-    set(GIT_VERSION "unknown")
-endif()
-file(WRITE "${CMAKE_CURRENT_SOURCE_DIR}/src/gitver.hpp"
-    "static const char* gitversion = \"${GIT_VERSION}\";\n"
-    "static const char* frankfodderVersion = \"${FRANKFODDER_VERSION}\";\n")
-
-# Subdirectories for drivers
-add_subdirectory(src/fatfs)
-add_subdirectory(drivers/sdcard)
-add_subdirectory(drivers/ps2)
-add_subdirectory(drivers/usbhid)
-
-add_library(drivers
-    drivers/HDMI.c
-    drivers/psram_init.c
-    drivers/psram_allocator.c
-    drivers/psram_heap.c
-    drivers/dlmalloc.c
-)
-target_include_directories(drivers PUBLIC drivers)
-target_link_libraries(drivers pico_stdlib hardware_dma hardware_pio hardware_spi)
-set_source_files_properties(drivers/dlmalloc.c PROPERTIES COMPILE_DEFINITIONS
-    "ONLY_MSPACES=1;HAVE_MMAP=0;HAVE_MORECORE=0;NO_MALLOC_STATS=1;USE_LOCKS=0;ABORT_ON_ASSERT_FAILURE=0;MALLOC_FAILURE_ACTION=;LACKS_SYS_MMAN_H=1;LACKS_UNISTD_H=1;LACKS_SYS_PARAM_H=1"
-)
-target_compile_definitions(drivers PUBLIC
-    PSRAM_MAX_FREQ_MHZ=${PSRAM_SPEED}
-    HDMI_BASE_PIN=${HDMI_BASE_PIN}
-)
-
-add_executable(frank-fodder-diag
-    src/RP2350/diag_main.c
-)
-
-target_include_directories(frank-fodder-diag PRIVATE
-    src/RP2350
-    drivers
-)
-
-target_compile_definitions(frank-fodder-diag PRIVATE
-    BOARD_${BOARD_VARIANT}
-    PSRAM_MAX_FREQ_MHZ=${PSRAM_SPEED}
-    HDMI_BASE_PIN=${HDMI_BASE_PIN}
-    PICO_STDIO_USB_STDOUT_TIMEOUT_US=500000
-)
-
-target_link_libraries(frank-fodder-diag
-    pico_stdlib
-    hardware_clocks
-    hardware_dma
-    hardware_pio
-    hardware_spi
-    drivers
-)
-
-pico_enable_stdio_usb(frank-fodder-diag 1)
-pico_enable_stdio_uart(frank-fodder-diag 0)
-pico_add_extra_outputs(frank-fodder-diag)
+add_subdirectory(${FRANK_SDK_PATH} frank-sdk)
 
 # =====================================================================
 # Game sources - Amiga platform (no SDL_mixer, no PC Sound)
@@ -226,112 +180,53 @@ set(GAME_SOURCES
     src/Utils/SimplexNoise.cpp
 )
 
-# RP2350 platform layer
-set(RP2350_SOURCES
-    src/RP2350/main.c
-    src/RP2350/fatfs_stdio.c
-    src/RP2350/fodder_rp2350.cpp
-    src/RP2350/frank_fodder_welcome.cpp
-    src/RP2350/new_delete.cpp
-    src/RP2350/runtime_trace.c
-    src/RP2350/Window_RP2350.cpp
-    src/RP2350/audio_bridge.cpp
-)
 
-add_executable(frank-fodder
-    ${GAME_SOURCES}
-    ${RP2350_SOURCES}
-)
+# the engine's own idea of its version
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/generated/gitver.hpp.in"
+    "static const char* gitversion = \"frank-fodder ${FRANK_VERSION}\";\n")
+configure_file("${CMAKE_CURRENT_BINARY_DIR}/generated/gitver.hpp.in" "${CMAKE_CURRENT_BINARY_DIR}/generated/gitver.hpp" COPYONLY)
 
-add_subdirectory(drivers/audio)
+add_executable(frank-fodder ${GAME_SOURCES}
+    src/fw/fo_cfg.c src/fw/fo_engine.cpp src/fw/fo_files.c src/fw/fo_input.c src/fw/fo_main.cpp src/fw/fo_mem.c
+    src/fw/fo_sound.c src/fw/fo_ui.c src/fw/fo_video.c src/fw/fo_window.cpp src/fw/font6x8.c src/fw/ui_hal_pico.c
+    src/ui/fodderlogo.c src/ui/fonts.c src/ui/gfx.c src/ui/ingame.c src/ui/page.c src/ui/palette.c
+    src/ui/settings_ui.c src/ui/theme.c src/ui/ui_core.c src/ui/welcome.c)
+target_include_directories(frank-fodder PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated" src src/fw src/ui src/ui/fonts src/Utils)
+target_compile_options(frank-fodder PRIVATE -O3 -funsigned-char -Wno-write-strings -Wno-narrowing -Wno-unused-variable
+    -Wno-unused-but-set-variable -Wno-sign-compare -Wno-missing-field-initializers -Wno-multichar
+    $<$<COMPILE_LANGUAGE:CXX>:-fpermissive>)
 
-target_include_directories(frank-fodder PRIVATE
-    src
-    src/RP2350
-    src/fatfs
-    src/Utils
-    drivers
-    drivers/sdcard
-    drivers/ps2
-    drivers/audio
-)
-
-if(USB_HID_ENABLED)
-    target_include_directories(frank-fodder PRIVATE drivers/usbhid)
+# AF has no SRAM for the CRT look's tables
+set(FODDER_CRT 1)
+if(FRANK_BOARD STREQUAL "AF")
+    set(FODDER_CRT 0)
 endif()
-
 target_compile_definitions(frank-fodder PRIVATE
-    BOARD_${BOARD_VARIANT}
-    CPU_CLOCK_MHZ=${CPU_SPEED}
-    CPU_VOLTAGE=${CPU_VOLTAGE}
-    PSRAM_MAX_FREQ_MHZ=${PSRAM_SPEED}
-    FLASH_MAX_FREQ_MHZ=${FLASH_SPEED}
-    HDMI_BASE_PIN=${HDMI_BASE_PIN}
-    PICO_AUDIO_I2S_DATA_PIN=${I2S_DATA_PIN}
-    PICO_AUDIO_I2S_CLOCK_PIN_BASE=${I2S_CLK_PIN}
-    PS2_CLK_PIN=${PS2_CLK_PIN}
-    PS2_DATA_PIN=${PS2_DATA_PIN}
-    PS2_MOUSE_CLK=${PS2_MOUSE_CLK_PIN}
-    PS2_MOUSE_DATA=${PS2_MOUSE_DATA_PIN}
     OPENFODDER_RP2350=1
     OPENFODDER_NO_MIXER=1
+    FRANK_VERSION="${FRANK_VERSION}"
     PICO_ON_DEVICE=1
-    PICO_STDIO_USB_STDOUT_TIMEOUT_US=500000
     PICO_MALLOC_PANIC=0
-)
-
-target_compile_options(frank-fodder PRIVATE
-    -funsigned-char
-    -Wno-write-strings
-    -Wno-narrowing
-    -Wno-unused-variable
-    -Wno-unused-but-set-variable
-    -Wno-sign-compare
-    -Wno-missing-field-initializers
-    $<$<COMPILE_LANGUAGE:CXX>:-fpermissive>
-)
-
-target_link_options(frank-fodder PRIVATE
-    -Wl,--allow-multiple-definition
-)
-
-pico_set_linker_script(frank-fodder ${CMAKE_CURRENT_SOURCE_DIR}/memmap_psram.ld)
-
+    PICO_CORE1_STACK_SIZE=0
+    FRANK_CPU_MHZ=${CPU_SPEED}
+    FRANK_VREG=${CPU_VOLTAGE}
+    FRANK_PSRAM_MHZ=66
+    FRANK_FLASH_MHZ=66
+    FODDER_CPU_FIXED=${FODDER_CPU_FIXED}
+    FRANK_AUDIO_RING=2048
+    FRANK_HDMI_AUDIO_RING=2048
+    FRANK_CORE1_STACK=4096      # the picture's interrupt and the sound
+    FRANK_VIDEO_CRT=${FODDER_CRT}
+    FRANK_CONSOLE_LINE=128)
 target_link_libraries(frank-fodder
-    pico_stdlib
-    pico_multicore
-    hardware_clocks
-    hardware_spi
-    hardware_dma
-    hardware_pio
-    hardware_pwm
-    hardware_irq
-    hardware_interp
-    sdcard
-    ps2_driver
-    usbhid
-    fatfs
-    drivers
-    audio_driver
-)
+    pico_stdlib pico_multicore pico_sync hardware_clocks hardware_dma hardware_pio hardware_irq hardware_interp
+    hardware_exception hardware_flash frank_video frank_audio frank_storage frank_input)
 
-# Wrap stdio/POSIX → FatFS and malloc → PSRAM allocator
-target_link_options(frank-fodder PRIVATE
-    -Wl,--wrap=fopen -Wl,--wrap=fclose -Wl,--wrap=fread -Wl,--wrap=fgetc
-    -Wl,--wrap=fwrite -Wl,--wrap=fseek -Wl,--wrap=ftell
-    -Wl,--wrap=remove -Wl,--wrap=rename
-    -Wl,--wrap=open -Wl,--wrap=close -Wl,--wrap=read -Wl,--wrap=write -Wl,--wrap=lseek
-    -Wl,--wrap=access -Wl,--wrap=stat -Wl,--wrap=fstat
-    -Wl,--wrap=malloc -Wl,--wrap=calloc -Wl,--wrap=free -Wl,--wrap=realloc
-    -Wl,--wrap=panic -Wl,--wrap=abort
-)
-
-if(USB_HID_ENABLED)
-    pico_enable_stdio_usb(frank-fodder 0)
-    pico_enable_stdio_uart(frank-fodder 1)
-else()
-    pico_enable_stdio_usb(frank-fodder 1)
-    pico_enable_stdio_uart(frank-fodder 0)
+set(FODDER_OUT_NAME ${FRANK_VIDEO_OUT})
+if(FRANK_VIDEO_OUT STREQUAL "vga" AND FRANK_VGA_BACKEND STREQUAL "pio")
+    set(FODDER_OUT_NAME vgapio)
 endif()
-
-pico_add_extra_outputs(frank-fodder)
+frank_firmware(frank-fodder NAME fodder_${FODDER_OUT_NAME})
+frank_linker_script(frank-fodder STACK_KB 16)
+target_link_options(frank-fodder PRIVATE -Wl,-Map=frank-fodder.map -Wl,--gc-sections
+    -Wl,--wrap=frank_reboot_clean)   # src/fw/fo_cfg.c: a restart asked for is no failed start

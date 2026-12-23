@@ -22,6 +22,12 @@
 
 #include "stdafx.hpp"
 
+#ifdef OPENFODDER_RP2350
+// the first one, the game's own, in SRAM (src/fw/fo_engine.cpp)
+uint8* fo_surface_alloc(cSurface* pFor, size_t pBytes);
+void fo_surface_free(cSurface* pFor, uint8* pBuffer);
+#endif
+
 #define STB_IMAGE_IMPLEMENTATION
 #include "Utils/stb_image.h"
 
@@ -58,8 +64,12 @@ cSurface::cSurface( size_t pWidth, size_t pHeight ) {
 	mTexture = nullptr;
 #endif /* OPENFODDER_RP2350 */
 
+#ifdef OPENFODDER_RP2350
+	mSurfaceBuffer = fo_surface_alloc(this, mWidth * mHeight);
+#else
 	mSurfaceBuffer = new uint8[ mWidth * mHeight ];
-	mSurfaceBufferSaved = new uint8[ mWidth * mHeight ];
+#endif
+	mSurfaceBufferSaved = nullptr;	// from the first Save()
 	mSurfaceBufferSize = mWidth * mHeight;
 	
 	clearBuffer();
@@ -73,7 +83,11 @@ cSurface::cSurface(const cDimension& pDimension) : cSurface(pDimension.mWidth, p
 }
 
 cSurface::~cSurface() {
+#ifdef OPENFODDER_RP2350
+	fo_surface_free(this, mSurfaceBuffer);
+#else
 	delete[] mSurfaceBuffer;
+#endif
 	delete[] mSurfaceBufferSaved;
 
 #ifndef OPENFODDER_RP2350
@@ -238,10 +252,8 @@ inline void cSurface::paletteSDLColorSet( size_t id, cPalette *pPalette ) {
 	const SDL_PixelFormatDetails* format = SDL_GetPixelFormatDetails(mSDLSurface->format);
 	mPaletteSDL[id] = SDL_MapRGB(format, nullptr, pPalette->mRed, pPalette->mGreen, pPalette->mBlue);
 #else
-    // On RP2350 the palette is read directly from mPalette by Window_RP2350::RenderAt()
-    // mPaletteSDL is unused but keep it zero to avoid stale data
-    mPaletteSDL[id] = 0;
-    (void)pPalette;
+    // what cWindow_Frank::RenderAt() shows
+    mPaletteSDL[id] = (uint32)(pPalette->mRed << 16 | pPalette->mGreen << 8 | pPalette->mBlue);
 #endif
 }
 
@@ -250,7 +262,7 @@ inline void cSurface::paletteSDLColorSet( size_t id, cPalette *pPalette ) {
  */
 void cSurface::draw(const int16 pSkipX, const int16 pSkipY) {
 #ifdef OPENFODDER_RP2350
-    // On RP2350 rendering goes directly via Window_RP2350::RenderAt()
+    // On RP2350 rendering goes directly via cWindow_Frank::RenderAt()
     // SDL surface/texture pipeline is not used
     (void)pSkipX; (void)pSkipY;
     return;
@@ -369,7 +381,8 @@ void HOT_FUNC cSurface::clearBuffer(size_t pColor) {
 #ifndef OPENFODDER_RP2350
 	// On the embedded port, the Saved buffer is overwritten by the next
 	// Save() anyway. Skipping a 128 KB PSRAM memset saves ~3 ms/frame.
-	memset(mSurfaceBufferSaved, (int) pColor, mSurfaceBufferSize);
+	if (mSurfaceBufferSaved)
+		memset(mSurfaceBufferSaved, (int) pColor, mSurfaceBufferSize);
 #endif
 
 	clearSDLSurface();
@@ -433,10 +446,15 @@ bool cSurface::LoadPng(const std::string& pFile) {
 
 void HOT_FUNC cSurface::Save() {
 
+	if (!mSurfaceBufferSaved)
+		mSurfaceBufferSaved = new uint8[ mSurfaceBufferSize ];
 	memcpy( mSurfaceBufferSaved, mSurfaceBuffer, mSurfaceBufferSize );
 }
 
 void HOT_FUNC cSurface::Restore() {
 
-	memcpy( mSurfaceBuffer, mSurfaceBufferSaved, mSurfaceBufferSize );
+	if (mSurfaceBufferSaved)
+		memcpy( mSurfaceBuffer, mSurfaceBufferSaved, mSurfaceBufferSize );
+	else
+		memset( mSurfaceBuffer, 0, mSurfaceBufferSize );
 }

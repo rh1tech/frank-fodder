@@ -199,46 +199,14 @@ std::string cFodder::Campaign_Select_File(const char* pTitle, const char* pSubTi
     MapTiles_ResetScrollState();
 
     mInterruptCallback = [this, pTitle, pSubTitle]() {
-        // Per-second [cs] timing dump compiled out by default. Define
-        // OPENFODDER_RP2350_PROFILE_CS to re-enable when investigating
-        // campaign-select frame budget.
-#ifdef OPENFODDER_RP2350_PROFILE_CS
-        extern uint32_t time_us_32(void);
-        static uint32_t a_map = 0, a_spr = 0, a_menu = 0, a_set = 0, a_cur = 0;
-        static int n = 0;
-        uint32_t t0 = time_us_32();
-#endif
         if (!mStartParams->mDisableVideo) {
             mGraphics->MapTiles_Draw();
         }
-#ifdef OPENFODDER_RP2350_PROFILE_CS
-        uint32_t t1 = time_us_32(); a_map += (t1 - t0);
-#endif
         Sprites_Draw();
-#ifdef OPENFODDER_RP2350_PROFILE_CS
-        uint32_t t2 = time_us_32(); a_spr += (t2 - t1);
-#endif
         Campaign_Select_DrawMenu(pTitle, pSubTitle);
-#ifdef OPENFODDER_RP2350_PROFILE_CS
-        uint32_t t3 = time_us_32(); a_menu += (t3 - t2);
-#endif
         mGraphics->SetActiveSpriteSheet(eGFX_IN_GAME);
-#ifdef OPENFODDER_RP2350_PROFILE_CS
-        uint32_t t4 = time_us_32(); a_set += (t4 - t3);
-#endif
 
         Mouse_DrawCursor();
-#ifdef OPENFODDER_RP2350_PROFILE_CS
-        uint32_t t5 = time_us_32(); a_cur += (t5 - t4);
-        if (++n >= 60) {
-            printf("[cs] map=%lu spr=%lu menu=%lu set=%lu cur=%lu (us/60)\n",
-                   (unsigned long)a_map, (unsigned long)a_spr,
-                   (unsigned long)a_menu, (unsigned long)a_set,
-                   (unsigned long)a_cur);
-            a_map = a_spr = a_menu = a_set = a_cur = 0;
-            n = 0;
-        }
-#endif
     };
 
     do {
