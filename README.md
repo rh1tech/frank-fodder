@@ -1,6 +1,8 @@
-# FRANK FODDER
+<a href="https://frank2350.com/"><img src="https://raw.githubusercontent.com/rh1tech/frank/master/.github/frank-banner.svg" alt="FRANK: small boards that run old computers and consoles. frank2350.com, rh1.tech, by Mikhail Matveev" width="100%"></a>
 
-Official page: **[frank.rh1.tech](https://frank.rh1.tech/)** — hub for all FRANK boards and firmware.
+<p align="center"><a href="https://frank2350.com/"><b>frank2350.com</b></a> · <a href="https://frank2350.com/firmware">All firmware</a> · <a href="https://rh1.tech/">rh1.tech</a></p>
+
+# FRANK FODDER
 
 FRANK Fodder is the [Cannon Fodder](https://en.wikipedia.org/wiki/Cannon_Fodder) port for Raspberry Pi Pico 2 (RP2350), for the FRANK boards. Based on [Open Fodder](https://github.com/OpenFodder/openfodder) by Roman Hargrave, with the Amiga and PC data backends preserved and the SDL/scripting layers replaced by an RP2350 platform layer.
 
