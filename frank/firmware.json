@@ -82,10 +82,10 @@
       "controls": "Mouse to move and fire, keyboard for menus. F12: settings, F5/F7: save/load.",
       "cover": "cover.png",
       "coverCredit": {
-        "source": "[File:Cannon_fodder_box_art.jpg](https://en.wikipedia.org/wiki/File:Cannon_fodder_box_art.jpg)",
-        "author": "Sensible Software / Virgin Interactive",
-        "licence": "box art, copyright Sensible Software / Virgin Interactive, used for identification",
-        "notes": "Box front, 281x354; this is the Amiga release (small AMIGA label), same art as the PC box; MobyGames blocked (403); image mode"
+        "source": "`frank-fodder/frank/screens/screen8.png`",
+        "author": "Mikhail Matveev",
+        "licence": "the picture in it: the game's or system's owners, used for identification",
+        "notes": "the firmware's own screen; screenshot mode"
       }
     }
   ]
