@@ -102,8 +102,8 @@ mkdir -p "$RELEASE_DIR"
 # No DVI images: the HDMI image is DVI while the sound is not on HDMI. The
 # UKTailwind (TW) is left out: frank-sdk marks it unstable.
 CONFIGS=()
-for b in M1 M2 NA NB FZ FN Z0 OP AF OL; do CONFIGS+=("$b hdmi"); done
-CONFIGS+=("M2 vga hstx" "M2 vga pio" "OP vga hstx" "OP vga pio" "M1 vga pio" "M2 composite" "PB cvbs")
+for b in M1 M2 PB NA NB FZ FN Z0 OP AF OL; do CONFIGS+=("$b hdmi"); done
+CONFIGS+=("M2 vga hstx" "M2 vga pio" "PB vga hstx" "PB vga pio" "OP vga hstx" "OP vga pio" "M1 vga pio" "M2 composite" "PB cvbs")
 
 BUILD=build-fw/release
 BUILD_COUNT=0

@@ -33,13 +33,13 @@ One image a board, on [frank-sdk](https://github.com/rh1tech/frank-sdk). **8 MB 
 
 | Board | Image | Other outputs |
 |-------|-------|---------------|
-| FRANK M2 / Murmulator 2.0 | `m2_frank-fodder` | VGA (HSTX or PIO), composite |
+| FRANK M2 / Murmulator 2.0, FRANK PGA rev A | `m2_frank-fodder` | VGA (HSTX or PIO), composite |
 | FRANK M1 / Murmulator 1.x | `m1_frank-fodder` | VGA (PIO) |
 | NA, NB, FZ, FN, Z0, AF, OL | `<board>_frank-fodder` | |
 | OP | `op_frank-fodder` | VGA (HSTX or PIO) |
-| PB | | one-pin composite |
+| FRANK PGA rev B (PB) | `pb_frank-fodder` | VGA (HSTX or PIO), one-pin composite |
 
-Only the M2 with HDMI has been run; the other images build, but nobody has tried them yet.
+The M2 and the Z0 with HDMI have been run; the other images build, but nobody has tried them yet.
 
 ## Features
 
@@ -63,7 +63,7 @@ FAT32 or exFAT, with the game's folder at `/fodder`:
 /fodder/Saves/              saved games
 ```
 
-`sdcard/fodder.zip` has the folders and the demos. The full game's data is **not** included: copy it from your own Cannon Fodder. If the data chosen in the settings is missing, the other kind is used.
+`sdcard/fodder.zip` has the empty folders and Open Fodder's campaign files. No game data is included: copy it from your own Cannon Fodder. The demos of the time come with [Open Fodder](https://github.com/OpenFodder/openfodder). If the data chosen in the settings is missing, the other kind is used.
 
 ## Controls
 
