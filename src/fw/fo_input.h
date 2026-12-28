@@ -12,6 +12,7 @@
 extern "C" {
 #endif
 void fo_input_init(void);
+void fo_input_usb(void);    /* the USB host served, in a wait */
 void fo_input_poll(void);
 bool fo_input_key(uint8_t *key, bool *down);      /* the next key event, HID usages */
 /* the pointer's way since the last call, the buttons held (1 left, 2 right) */

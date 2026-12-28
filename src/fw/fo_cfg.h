@@ -27,6 +27,7 @@ typedef struct {
     int music, effects;     /* the volumes, 0..10 */
     int mouse_speed;        /* 1..10, 5: as the mouse counts */
     int mouse_swap;         /* the buttons the other way round */
+    int mouse_invert;       /* up and down turned over from what frank-sdk gives: 1, the pointer follows the hand */
     int stick_speed;        /* 1..10 */
     int platform;           /* the game's data where both are there: 0 the Amiga's, 1 the PC's */
     int intro, briefing;    /* shown */

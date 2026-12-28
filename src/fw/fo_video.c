@@ -9,9 +9,11 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "fo_input.h"
 #include "fo_mem.h"
 #include "font6x8.h"
 #include "frank/platform.h"
+#include "frank/input.h"
 #include "frank/video.h"
 #include "hardware/sync.h"
 #include "pico/stdlib.h"
@@ -65,15 +67,19 @@ bool __not_in_flash_func(fo_video_ready)(void) { return !next_front; }
 bool fo_video_wait_vsync(void) {
     const uint32_t f = frames;
     const absolute_time_t until = make_timeout_time_ms(50);
-    while (frames == f)
+    while (frames == f) {
         if (time_reached(until)) return false;
+        fo_input_usb();   /* the mouse on time: its reports come one for each request */
+    }
     return true;
 }
 
 static void wait_flip(void) {
     const absolute_time_t until = make_timeout_time_ms(50);
-    while (next_front)
+    while (next_front) {
         if (time_reached(until)) front = next_front, next_front = NULL;
+        fo_input_usb();
+    }
 }
 
 uint8_t *fo_video_back(void) {

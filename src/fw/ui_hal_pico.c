@@ -208,6 +208,7 @@ bool ui_hal_mouse(int *dx, int *dy, uint32_t *buttons) {
     int wheel;
     uint8_t b = was;
     frank_input_mouse(dx, dy, &wheel, &b);
+    if (fo_cfg.mouse_invert) *dy = -*dy;
     *buttons = b & 3u;
     const bool news = *dx || *dy || b != was;
     was = b;

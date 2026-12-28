@@ -32,6 +32,7 @@ static void push(uint8_t key, bool down) {
 }
 
 static uint8_t held_key;
+static bool input_up;
 static uint32_t held_until, mouse_until;
 static int mouse_dx, mouse_dy;
 static uint8_t mouse_b;
@@ -58,12 +59,18 @@ void fo_console_poll(void) { frank_console_poll(NULL, NULL); }
 
 void fo_input_init(void) {
     frank_input_init();
+    input_up = true;
     frank_console_add("key", cmd_key, "HID [MS]: hold this key (hex usage; 45: the menu)");
     frank_console_add("mouse", cmd_mouse, "DX DY [BUTTONS MS]: move the mouse, hold its buttons (1 left, 2 right)");
 }
 
 static bool act_held(int act) { return fo_cfg.pad[act] >= 0 && (pads >> fo_cfg.pad[act] & 1); }
 static bool act_was(int act) { return fo_cfg.pad[act] >= 0 && (pads_was >> fo_cfg.pad[act] & 1); }
+
+/* from the waits for the picture: the first ones are before the USB host is up */
+void fo_input_usb(void) {
+    if (input_up) frank_input_poll();
+}
 
 void fo_input_poll(void) {
     static uint32_t last;
@@ -121,6 +128,7 @@ void fo_input_pointer(int *dx, int *dy, int *wheel, uint8_t *buttons) {
     int x = 0, y = 0;
     *wheel = 0;
     frank_input_mouse(&x, &y, wheel, &held);
+    if (fo_cfg.mouse_invert) y = -y;
     uint8_t b = held & 3u;
     if (fo_cfg.mouse_swap) b = (uint8_t)((b & 1) << 1 | b >> 1);
     rx += x * fo_cfg.mouse_speed, ry += y * fo_cfg.mouse_speed;

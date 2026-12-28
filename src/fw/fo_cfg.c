@@ -62,6 +62,7 @@ static const struct { const char *name; int *var; int lo, hi, def; const char *c
     {"effects", &fo_cfg.effects, 0, 10, 10},
     {"mouse_speed", &fo_cfg.mouse_speed, 1, 10, 5},
     {"mouse_swap", &fo_cfg.mouse_swap, 0, 1, 0},
+    {"mouse_invert", &fo_cfg.mouse_invert, 0, 1, 1},
     {"stick_speed", &fo_cfg.stick_speed, 1, 10, 5},
     {"platform", &fo_cfg.platform, 0, 1, 0, platform_names},
     {"intro", &fo_cfg.intro, 0, 1, 1},

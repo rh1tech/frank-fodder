@@ -124,6 +124,7 @@ static void pad_default(void) { fo_cfg_default_pad(); }
 #define PAD(i, label, what) {label, SI_PAD, .var = &fo_cfg.pad[i], .help = what " Enter or A, then the new button. Home, or Select and Start together: this menu."}
 static const si_item_t controls[] = {
     {"Mouse speed", SI_INT, 1, 10, .var = &fo_cfg.mouse_speed, .help = "The pointer's. 5: a pixel for each of the mouse's steps."},
+    {"Invert up/down", SI_BOOL, .var = &fo_cfg.mouse_invert, .help = "On: the pointer follows the hand. Off: for a mouse that goes the wrong way."},
     {"Swap buttons", SI_BOOL, .var = &fo_cfg.mouse_swap, .help = "On: the left button fires, the right one walks."},
     {"Stick speed", SI_INT, 1, 10, .var = &fo_cfg.stick_speed, .help = "The pointer's, moved by a gamepad's left stick or D-pad."},
     PAD(FO_ACT_WALK, "Pad: walk", "The left mouse button: walk there, choose."),
