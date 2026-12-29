@@ -87,7 +87,7 @@ The disks at the top of the recruits' hill save and load. A save starts with a r
 
 F12, stored in `/frank-fodder.ini`.
 
-The board starts at safe clocks (378 / 66 / 66 MHz: CPU, PSRAM, flash) and changes to those of the settings: 504 MHz and the board's own memory speeds. If it does not come up with them, it goes back to the safe ones by itself. Del held at power-on brings back DVI, the board's own sound output and the default clocks. Composite and the HDMI of M1 and Z0 run at a fixed clock.
+The board starts at safe clocks (504 / 66 / 66 MHz: CPU, PSRAM, flash; not 378, which many TVs take no HDMI from) and changes to those of the settings: 504 MHz and the board's own memory speeds. If it does not come up with them, it goes back to the safe ones by itself. Del held at power-on brings back DVI, the board's own sound output and the default clocks. Composite and the HDMI of M1 and Z0 run at a fixed clock.
 
 ## Building
 

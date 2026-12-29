@@ -2,8 +2,8 @@
  * frank-fodder — the firmware's own settings (see fo_cfg.h): plain
  * key=value lines in frank-fodder.ini at the root of the SD card.
  *
- * The clocks: the image starts at the safe ones, FRANK_CPU_MHZ (378, 504
- * where the picture takes nothing else) / 66 / 66 MHz; the settings' (504 and
+ * The clocks: the image starts at the safe ones, FRANK_CPU_MHZ (504; 378 takes
+ * no HDMI on many TVs) / 66 / 66 MHz; the settings' (504 and
  * the board's top memory speeds by default) are put to work here, before the
  * picture and the sound start, and the PSRAM is tested at them. A clock that does not work must not lock
  * the board out: while a start with them is on trial, watchdog scratch 3
@@ -163,7 +163,7 @@ void fo_cfg_default_clocks(void) {
 }
 
 static void safe_clocks(void) {
-    fo_cfg.cpu_mhz = fo_cfg_fit_cpu(378);
+    fo_cfg.cpu_mhz = FRANK_CPU_MHZ;
     fo_cfg.psram_mhz = fo_cfg.flash_mhz = FO_MEM_SAFE;
 }
 
@@ -266,7 +266,7 @@ bool fo_cfg_boot(void) {
     if (fo_cfg.flash_mhz > fo_cfg_flash_top()) fo_cfg.flash_mhz = fo_cfg_flash_top();
     if (mark == TRYING) {
         printf("clocks: the last start at %d / %d / %d MHz did not finish: back to %d / %d / %d\n", fo_cfg.cpu_mhz,
-               fo_cfg.psram_mhz, fo_cfg.flash_mhz, fo_cfg_fit_cpu(378), FO_MEM_SAFE, FO_MEM_SAFE);
+               fo_cfg.psram_mhz, fo_cfg.flash_mhz, FRANK_CPU_MHZ, FO_MEM_SAFE, FO_MEM_SAFE);
         safe_clocks();
         fo_clocks_reverted = true;
         write();
@@ -277,8 +277,8 @@ bool fo_cfg_boot(void) {
     set_clocks(fo_cfg.cpu_mhz, fo_cfg.psram_mhz, fo_cfg.flash_mhz);
     if (!psram_test()) {
         printf("clocks: the PSRAM failed its test at %d MHz: back to %d / %d / %d\n", fo_cfg.psram_mhz,
-               fo_cfg_fit_cpu(378), FO_MEM_SAFE, FO_MEM_SAFE);
-        set_clocks(fo_cfg_fit_cpu(378), FO_MEM_SAFE, FO_MEM_SAFE);
+               FRANK_CPU_MHZ, FO_MEM_SAFE, FO_MEM_SAFE);
+        set_clocks(FRANK_CPU_MHZ, FO_MEM_SAFE, FO_MEM_SAFE);
         safe_clocks();
         fo_clocks_reverted = true;
         write();
